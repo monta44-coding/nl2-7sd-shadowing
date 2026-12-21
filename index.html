@@ -32,13 +32,23 @@
     }
   }
   *{box-sizing:border-box}
-  html{-webkit-text-size-adjust:100%}
-  body{margin:0;background:var(--bg);color:var(--ink);
+  html{-webkit-text-size-adjust:100%;background:var(--bg)}
+  /* viewport-fit=cover lets the page run under the status bar, so
+     every screen reserves env(safe-area-inset-top) at the top: the
+     clock bar grows by that much (its dark ground fills the band
+     behind the status icons), and main pads start / result content
+     below it. The body ground paints the same dark band where no
+     clock bar is shown, so the status icons stay readable. In the
+     one-viewport game layout the table flexes shorter to absorb it. */
+  body{margin:0;color:var(--ink);
+    background:linear-gradient(180deg,#1b2b21 0,#101a13 env(safe-area-inset-top,0px),
+      var(--bg) env(safe-area-inset-top,0px));
     font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
     padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));}
   button{font:inherit;cursor:pointer;min-height:44px}
   .num{font-variant-numeric:tabular-nums}
-  main{max-width:880px;margin:0 auto;padding:10px 14px 18px}
+  main{max-width:880px;margin:0 auto;
+    padding:calc(10px + env(safe-area-inset-top,0px)) 14px 18px}
   body.playing{height:100dvh;overflow:hidden;display:flex;flex-direction:column;padding-bottom:0}
   body.playing main{flex:1;min-height:0;width:100%;display:flex;flex-direction:column;padding:0}
 
@@ -86,7 +96,7 @@
     background:var(--felt);color:#f4f1e8;font-size:20px;font-weight:700;letter-spacing:.08em;box-shadow:var(--shadow)}
   .start-btn:active{transform:translateY(1px)}
   @media (max-width:620px){
-    main{padding:6px 12px 10px}
+    main{padding:calc(6px + env(safe-area-inset-top,0px)) 12px 10px}
     .start-hero{padding:13px 10px 12px;margin-bottom:8px;border-radius:15px}
     .start-hero .logo-line1{font-size:clamp(27px,8.2vw,34px)}
     .start-hero .logo-line2{font-size:17px;margin-top:4px}
@@ -121,7 +131,9 @@
 
   /* ---------- tournament clock bar (always on top) ---------- */
   #statusBar{position:sticky;top:0;z-index:30;background:linear-gradient(180deg,#1b2b21,#101a13);
-    color:#f0ead6;border-bottom:2px solid var(--gold2);padding:5px 10px 6px;height:var(--clock-h);flex:none;
+    color:#f0ead6;border-bottom:2px solid var(--gold2);flex:none;
+    padding:calc(5px + env(safe-area-inset-top,0px)) 10px 6px;
+    height:calc(var(--clock-h) + env(safe-area-inset-top,0px));
     box-shadow:0 4px 14px rgba(10,18,12,.35)}
   #statusBar[hidden]{display:none}
   .ck-main{display:flex;align-items:center;gap:9px;height:36px}
@@ -544,7 +556,10 @@
 
   /* modal / result */
   #modal{position:fixed;inset:0;background:rgba(10,16,12,.62);z-index:60;display:flex;
-    align-items:center;justify-content:center;padding:20px}
+    align-items:center;justify-content:center;
+    padding:calc(20px + env(safe-area-inset-top,0px)) calc(20px + env(safe-area-inset-right,0px))
+      calc(20px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))
+      calc(20px + env(safe-area-inset-left,0px))}
   #modal[hidden]{display:none}
   .modal-card{background:var(--panel);color:var(--ink);border-radius:16px;padding:24px;max-width:440px;width:100%;
     box-shadow:var(--shadow)}
