@@ -266,16 +266,14 @@
   .chipcol .chip:nth-child(4){z-index:2}
   .chipcol .chip:nth-child(5){z-index:1}
   /* JOPT colours: 100 black / 500 purple / 1,000 blue / 5,000 yellow.
-     Higher denominations introduced by colour-up / consolidation are
-     kept clearly apart from those four. Light chips take dark edge
-     spots so their bands stay countable too. */
+     Those four are the only denominations in play: no green 10,000
+     or orange 25,000 chip ever appears, however large a stack or
+     pot grows -- it is simply more yellow chips. Light chips take
+     dark edge spots so their bands stay countable too. */
   .chip.d100{background-color:#171717}
   .chip.d500{background-color:#6d3fa0}
   .chip.d1000{background-color:#2456a6}
   .chip.d5000{background-color:#e3b505;--spot:rgba(60,45,0,.80)}
-  .chip.d10000{background-color:#1e7a4c}
-  .chip.d25000{background-color:#d96c27}
-  .chip.d100000{background-color:#8a8f98;--spot:rgba(23,23,23,.70)}
   .deck-graphic{display:flex;align-items:flex-end;gap:5px;height:30px}
   .deck-graphic .back{width:20px;height:29px}
   .deck-graphic .deck-label{font-size:9.5px;font-weight:700;color:#cdbd8d;padding-bottom:3px}
@@ -410,12 +408,18 @@
     z-index:4;box-shadow:0 2px 5px rgba(0,0,0,.45);pointer-events:none}
   .dealer-button.inner-right{right:-10px}
   .dealer-button.inner-left{left:-10px}
-  /* the physical all-in marker: a red plaque on the outer lower
-     edge of the seat, opposite the dealer button corner */
-  .allin-marker{position:absolute;bottom:-9px;background:#b03a2e;color:#fff;
-    border:1.5px solid #f0d9a8;border-radius:4px;padding:0 6px;font-size:9px;
-    font-weight:900;letter-spacing:.08em;line-height:1.7;z-index:4;
-    box-shadow:0 2px 6px rgba(0,0,0,.5);pointer-events:none;white-space:nowrap}
+  /* the physical all-in marker: the triangular marker used live,
+     standing on the outer lower edge of the seat, opposite the
+     dealer button corner. A red triangle with the words along
+     its base, never a rectangular plaque. */
+  .allin-marker{position:absolute;bottom:-11px;width:38px;height:34px;
+    background:linear-gradient(180deg,#c8452f,#96281d);color:#fff;
+    clip-path:polygon(50% 0,100% 100%,0 100%);
+    display:flex;align-items:flex-end;justify-content:center;
+    padding-bottom:3px;box-sizing:border-box;font-size:6.5px;
+    font-weight:900;letter-spacing:.04em;line-height:1;z-index:4;
+    filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));
+    pointer-events:none;white-space:nowrap}
   .allin-marker.outer-left{left:4px}
   .allin-marker.outer-right{right:4px}
   .seat .stk{font-size:11.5px;line-height:1.2;min-height:1.2em;overflow:hidden;text-overflow:ellipsis;font-weight:800;white-space:nowrap}
@@ -470,7 +474,7 @@
   /* hero markers sit on the side edges of the hero seat, clear of
      the bet/ante badges above it and the bet pile in front */
   #heroSeat .dealer-button{bottom:auto;top:50%;right:-12px;transform:translateY(-50%)}
-  #heroSeat .allin-marker{bottom:auto;top:50%;left:-20px;transform:translateY(-50%)}
+  #heroSeat .allin-marker{bottom:auto;top:50%;left:-27px;transform:translateY(-50%)}
 
   /* hero cards bar */
   #heroArea{flex:none;height:var(--hero-h);display:flex;align-items:center;gap:8px;background:var(--panel);
@@ -1079,9 +1083,10 @@ const S = {
   heroClock:null, heroDrawDeadReason:"",
   centerPot:0, centerPile:{}, chipsInFlight:0, inFlightPile:{},
   changeInFlight:0, changeInFlightPile:{}, nettedInFlight:0,
-  potLayers:null, potLayerPiles:null,
+  potLayers:null, potLayerPiles:null, potLayerLabels:null,
   centerChipLabel:"", chipLabelLog:[],
-  colorUpAdjustment:0, lastColorUp:null,
+  colorUpAdjustment:0, lastColorUp:null, colorUpDone:{},
+  buttonFifthDealt:false,
   deckVisible:false, heroSlots:[], handOrder:[],
   preStart:false, clockStarted:false, countdownSec:null, countdownToken:0,
   firstHandPending:true, announceAt:null,
@@ -1161,7 +1166,7 @@ window.addEventListener("resize", () => { fitPhaseMsg(); fitWaitBox(); });
    dealer returns change, after which the front pile is the exact
    amount. Split pots divide the actual pile, with a dealer
    exchange when the denominations cannot be divided. */
-const CHIP_DENOMS_ASC = [100, 500, 1000, 5000, 10000, 25000, 100000];
+const CHIP_DENOMS_ASC = [100, 500, 1000, 5000]; // the only chips in play, ever
 const CHIP_DENOMS = CHIP_DENOMS_ASC.slice().reverse();
 const STARTING_PILE = {100:10, 500:4, 1000:7, 5000:4};
 const emptyPile = () => ({});
@@ -1187,7 +1192,10 @@ const pileMerge = piles => piles.reduce((a, pile) => pileAddInto(a, pile), {});
 function canonicalPile(amount){
   let rest = Math.max(0, Math.round(amount || 0));
   const pile = {};
-  for (const d of CHIP_DENOMS){
+  // a denomination that has been coloured up never comes back:
+  // change, exchanges and split piles are made without it
+  const denoms = CHIP_DENOMS.filter(d => !(S.colorUpDone && S.colorUpDone[d]));
+  for (const d of (denoms.length ? denoms : CHIP_DENOMS)){
     const n = Math.floor(rest / d);
     if (n > 0){ pile[d] = n; rest -= n * d; }
   }
@@ -1195,7 +1203,26 @@ function canonicalPile(amount){
 }
 function giveStartingChips(pl){
   pl.stack = START_STACK;
+  // the usual starting breakdown, except that a denomination
+  // already coloured up is handed over in the next chip instead
+  // (a late entry never brings 100 chips back to the table)
   pl.chips = pileCopy(STARTING_PILE);
+  // convert each coloured-up denomination upward in order, so
+  // the value lands exactly in the next chip (100x10 -> 500x2,
+  // then 500x6 -> 1,000x3, then 1,000x10 -> 5,000x2): the
+  // handed-over stack is always exactly 30,000
+  for (const d of CHIP_DENOMS_ASC){
+    if (!(S.colorUpDone && S.colorUpDone[d]) || !pl.chips[d]) continue;
+    const next = CHIP_DENOMS_ASC[CHIP_DENOMS_ASC.indexOf(d) + 1];
+    if (!next) continue;
+    const value = pl.chips[d] * d;
+    delete pl.chips[d];
+    pl.chips[next] = (pl.chips[next] || 0) + Math.floor(value / next);
+    const rest = value % next;
+    if (rest) pl.chips[next] += 0; // unreachable in colour-up order
+  }
+  if (pileSum(pl.chips) !== START_STACK)
+    pl.chips = canonicalPile(START_STACK); // exact, whatever remains
   pl.frontChips = 0; pl.frontPile = {}; pl.pendingChange = null;
   pl.anteFront = 0; pl.anteFrontPile = {};
   pl.blindPayment = null; pl.chipLabel = null;
@@ -1254,8 +1281,7 @@ function exactPileFrom(chips, amount){
     const smaller = suffixTotal[i + 1];
     const minK = Math.max(0, Math.ceil((rem - smaller) / d));
     // canonical denominations: the greedy count almost always works;
-    // backtrack downward only as far as needed (e.g. 30,000 from
-    // 25,000 + 10,000x3 must skip the 25,000 chip)
+    // backtrack downward only as far as needed
     const tries = [];
     for (let k = maxK; k >= minK && tries.length < 60; k--) tries.push(k);
     if (minK < maxK - 59 && !tries.includes(minK)) tries.push(minK);
@@ -1484,7 +1510,7 @@ function colorUpDenoms(level){
 }
 function currentChipUnit(level){
   const removed = new Set(colorUpDenoms(level));
-  return CHIP_DENOMS_ASC.find(d => !removed.has(d)) || 100000;
+  return CHIP_DENOMS_ASC.find(d => !removed.has(d)) || 5000;
 }
 const roundToChipUnit = (amount, unit) =>
   Math.round(amount / (unit || currentChipUnit())) * (unit || currentChipUnit());
@@ -1505,9 +1531,8 @@ function heroRaiseDefault(ctx, minTo, maxTo){
   else raw = Math.max(curBlinds()[1], S.pot * 0.6);
   return normalizeRaiseAmount(raw, minTo, maxTo);
 }
-const CONSOLIDATE_KEEP = {100:10, 500:10, 1000:15, 5000:10, 10000:10, 25000:8};
-const CONSOLIDATE_GROUP = {100:[5,1], 500:[2,1], 1000:[5,1],
-  5000:[2,1], 10000:[5,2], 25000:[4,1]};
+const CONSOLIDATE_KEEP = {100:10, 500:10, 1000:15};
+const CONSOLIDATE_GROUP = {100:[5,1], 500:[2,1], 1000:[5,1]};
 function consolidatePile(pile){
   const out = pileCopy(pile);
   for (const d of CHIP_DENOMS_ASC){
@@ -1579,16 +1604,22 @@ function colorUpDenomForPlayers(players, denom){
       chips:pileCopy(e.p.chips)}))};
 }
 function colorUpDueForPlayers(players){
-  const denoms = colorUpDenoms();
+  // a denomination is coloured up exactly once, when it stops
+  // being needed; after that it is never due again, however many
+  // late entries arrive (their starting stack has none of it)
+  const denoms = colorUpDenoms().filter(d => !S.colorUpDone[d]);
   return denoms.length > 0 && players.some(pl =>
-    pl.alive && pl.stack > 0 && !pl.pendingSeat && !pl.procedureUntil &&
-    !pl.seatProcedurePending &&
+    pl.alive && pl.stack > 0 &&
     denoms.some(d => (pl.chips && pl.chips[d]) > 0));
 }
 function performColorUp(players, reason, tableId){
-  const denoms = colorUpDenoms();
-  const live = players.filter(pl => pl.alive && pl.stack > 0 && !pl.pendingSeat &&
-    !pl.procedureUntil && !pl.seatProcedurePending);
+  const denoms = colorUpDenoms().filter(d => !S.colorUpDone[d]);
+  // tournament-wide, in one go: every alive stack (seated, walking
+  // to a seat, or mid check-in) is coloured up together, so the
+  // same denomination is never done table by table, and never
+  // twice. The staged sample keeps its own player list.
+  const live = (reason === "sample" ? players : S.players)
+    .filter(pl => pl.alive && pl.stack > 0);
   if (!denoms.length || !colorUpDueForPlayers(live)) return null;
   const beforeTableTotal = live.reduce((a, pl) => a + pl.stack, 0);
   const results = [];
@@ -1598,9 +1629,9 @@ function performColorUp(players, reason, tableId){
     if (r){ results.push(r); adjustment += r.adjustment; }
   }
   if (!results.length) return null;
+  results.forEach(r => { S.colorUpDone[r.denom] = true; });
   S.colorUpAdjustment += adjustment;
   S.stats.colorUps++;
-  live.forEach(consolidatePlayer);
   const summary = {level:S.level, tableId:(tableId === undefined ? null : tableId),
     reason:reason || "", denoms:results.map(r => r.denom),
     results, beforeTableTotal,
@@ -1814,7 +1845,8 @@ function renderPot(){
       S.potLayers.length);
     parts.push(S.potLayers.map((amt, i) =>
       '<span class="pot-pile"><span class="pile-label">' +
-      (i === 0 ? "メイン" : "サイド" + (S.potLayers.length > 2 ? i : "")) + " " + fmt(amt) +
+      ((S.potLayerLabels && S.potLayerLabels[i]) ||
+        (i === 0 ? "メイン" : "サイド")) + " " + fmt(amt) +
       "</span>" + chipStackHTML(
         (S.potLayerPiles && S.potLayerPiles[i]) || canonicalPile(amt), true, each) +
       "</span>").join(""));
@@ -2271,14 +2303,14 @@ async function resolveDeferredChangeExact(order, p, payment, opts){
   const change = payment.change;
   const retained = (p.frontChips || 0) + pushedChange(p) - change;
   const fromFront = seatFrontPoint(p), fromCenter = centerPilePoint();
-  const attempts = [
-    {source:"front", pool:pileCopy(p.frontPile),
-     targets:[change, retained], useCenter:false},
-    {source:"center",
-     pool:pileMerge([p.frontPile, S.centerPile]),
-     targets:[change, retained, S.centerPot],
-     useCenter:true}
-  ];
+  // The player's own overpaying chip is never broken up or
+  // exchanged to manufacture their change: it stays exactly as
+  // pushed, and change comes out of the centre pot (below),
+  // from a small top-up, or -- last resort, in the gap -- from
+  // another player. Repartitioning front+centre piles together
+  // silently exchanged the big chip itself, which is not how
+  // the dealer handles it.
+  const attempts = [];
   for (const att of attempts){
     const piles = partitionPool(att.pool, att.targets);
     if (!piles) continue;
@@ -2344,24 +2376,11 @@ async function resolveDeferredChangeExact(order, p, payment, opts){
        source:"exchange"});
     return true;
   }
-  // nobody at the table can break it: the dealer exchanges the
-  // pile into canonical denominations (conservation kept)
-  setChipLabel(p, "両替中", "exchange");
-  setCenterChipLabel("両替中");
-  S.stats.chipExchanges++;
-  renderSeats();
-  await sleep(rf(1600, 2400)); // counting and confirming the exchange
-  const changePile = canonicalPile(change);
-  p.frontPile = canonicalPile(retained);
-  payment.stage = "returning";
-  S.changeInFlight += change;
-  pileAddInto(S.changeInFlightPile, changePile);
-  setCenterChipLabel("");
-  renderSeats();
-  await finishChange(p, payment, changePile, fromFront,
-    {quietPhase:o.quietPhase, restorePhase:o.restorePhase,
-     source:"dealer-exchange"});
-  return true;
+  // Nobody can make it right now: the big chip stays where it
+  // sits and the change is netted into the pot award instead.
+  // The dealer never exchanges the player's own chip on the
+  // spot just to produce a 釣り display.
+  return false;
 }
 const resolveBlindChangeExact = (order, p, opts) =>
   resolveDeferredChangeExact(order, p, p.blindPayment, opts);
@@ -2416,23 +2435,10 @@ async function settleChangeAfterCollect(order, p, payment){
       {source:"exchange"});
     return true;
   }
-  // nobody at the table can break it: the dealer exchanges the
-  // centre pile into canonical denominations (conservation kept)
-  setChipLabel(p, "両替中", "exchange");
-  setCenterChipLabel("両替中");
-  S.stats.chipExchanges++;
-  renderSeats();
-  await sleep(rf(1600, 2400)); // counting and confirming the exchange
-  const changePile = canonicalPile(change);
-  S.centerPile = canonicalPile(pileSum(S.centerPile) - change);
-  payment.stage = "returning";
-  S.changeInFlight += change;
-  pileAddInto(S.changeInFlightPile, changePile);
-  setCenterChipLabel("");
-  renderSeats();
-  await finishChange(p, payment, changePile, fromCenter,
-    {source:"dealer-exchange"});
-  return true;
+  // Leave it: the change is netted into the pot award. The
+  // player's big chip in the centre is never exchanged just to
+  // manufacture a 釣り display.
+  return false;
 }
 async function collectFrontChips(order, reason){
   S.handOrder = order;
@@ -2729,28 +2735,69 @@ async function collectFoldedBlindWithChange(p, order, amt, payment){
    the winner was shorted exactly the ante. */
 const deadContribOf = p => Math.min(p.contrib || 0, p.deadContrib || 0);
 const liveContribOf = p => Math.max(0, (p.contrib || 0) - deadContribOf(p));
-/* main / side pot split for display, once action is closed and an
-   all-in makes the layers real (never while a bet is still unmatched) */
-function potLayerAmounts(order){
-  const contribs = order.map(liveContribOf).filter(c => c > 0);
+/* Main / side pot split for display, once action is closed.
+   A side pot exists only when an all-in player is shut out of a
+   higher layer that at least two live players still contest.
+   Unequal contributions from folded players (a folded blind, a
+   folded call) and the dead ante are accounting layers inside
+   the main pot, never side pots: heads-up against an all-in
+   there is one pot, however uneven the folded money was, and
+   any uncalled excess over the all-in is labelled 返却, not a
+   side pot. Consecutive layers the same live players contest
+   are merged into the one pot they really are. */
+function potLayerInfo(order){
+  const contribs = order.filter(p => liveContribOf(p) > 0)
+    .map(p => ({p, amt:liveContribOf(p)}));
   const dead = order.reduce((a, p) => a + deadContribOf(p), 0);
-  const levels = [...new Set(contribs)].sort((a, b) => a - b);
-  let prev = 0; const layers = [];
+  const levels = [...new Set(contribs.map(c => c.amt))].sort((a, b) => a - b);
+  let prev = 0; const raw = [];
   for (const lv of levels){
-    let amt = contribs.filter(c => c >= lv).length * (lv - prev);
-    if (!layers.length) amt += dead; // ante sits in the main pot
+    let amt = contribs.filter(c => c.amt >= lv).length * (lv - prev);
+    if (!raw.length) amt += dead; // ante sits in the main pot
     prev = lv;
-    if (amt > 0) layers.push(amt);
+    if (amt <= 0) continue;
+    let eligible = contribs.filter(c => c.amt >= lv && !c.p.folded)
+      .map(c => c.p);
+    if (!eligible.length){
+      // only folded players reached this layer: the deepest live
+      // hand(s) win that portion, as part of their pot
+      const live = contribs.filter(c => !c.p.folded);
+      if (!live.length) continue;
+      const maxAmt = Math.max(...live.map(c => c.amt));
+      eligible = live.filter(c => c.amt === maxAmt).map(c => c.p);
+    }
+    raw.push({amt, eligible,
+      contributorCount:contribs.filter(c => c.amt >= lv).length,
+      level:lv});
   }
-  if (!layers.length && dead > 0) layers.push(dead);
-  return layers;
+  const merged = [];
+  for (const layer of raw){
+    const key = layer.eligible.map(q => q.id).sort((a, b) => a - b).join(",");
+    const last = merged[merged.length - 1];
+    if (last && last.key === key){
+      last.amt += layer.amt;
+      last.contributorCount = Math.min(last.contributorCount,
+        layer.contributorCount);
+      last.level = layer.level;
+    } else merged.push(Object.assign({key}, layer));
+  }
+  return merged;
 }
+const potLayerAmounts = order => potLayerInfo(order).map(l => l.amt);
 function updatePotLayers(order){
   const live = order.filter(p => !p.folded);
   const anyAllIn = live.some(p => p.stack === 0 && p.contrib > 0);
-  const layers = potLayerAmounts(order);
-  S.potLayers = (anyAllIn && live.length > 1 && layers.length > 1 &&
-    layers.reduce((a, b) => a + b, 0) === S.centerPot) ? layers : null;
+  const info = potLayerInfo(order);
+  const contested = info.filter(l => l.eligible.length >= 2);
+  const realSidePot = anyAllIn && live.length > 2 &&
+    contested.length >= 2;
+  S.potLayers = (realSidePot &&
+    info.reduce((a, l) => a + l.amt, 0) === S.centerPot)
+    ? info.map(l => l.amt) : null;
+  S.potLayerLabels = S.potLayers ? info.map((l, i) =>
+    l.eligible.length === 1 ? "返却"
+    : i === 0 ? "メイン"
+    : "サイド" + (contested.length > 2 ? i : "")) : null;
   if (S.potLayers){
     // display piles only: the centre pile itself is never broken
     // up or exchanged just to draw the main/side split -- the
@@ -3589,6 +3636,15 @@ function clampBetBadges(){
 }
 function renderSeats(){
   if (catchUp) return; // replaying an absence: state only, no DOM churn
+  // remember where the dealer button disc sits now, so when it
+  // moves to the next seat it can slide across the felt instead
+  // of vanishing here and popping up there
+  const prevBtnEl = document.querySelector(
+    '#seats .dealer-button, #hsButton:not([hidden])');
+  const prevBtnRect = prevBtnEl ? prevBtnEl.getBoundingClientRect() : null;
+  const prevBtnOwner = prevBtnEl
+    ? (prevBtnEl.id === "hsButton" ? 0
+      : +(prevBtnEl.closest(".seat") || {}).dataset?.playerId) : null;
   const table = tableById(S.heroTableId);
   const box = $("seats"); box.innerHTML = "";
   const betLayer = $("betLayer"); if (betLayer) betLayer.innerHTML = "";
@@ -3764,20 +3820,41 @@ function renderSeats(){
     hsWin.textContent = "WINNER" + (h.winAmt > 0 ? " +" + fmt(h.winAmt) : "");
   } else if (hsWin) hsWin.remove();
   renderStatus(); renderPot(); clampBetBadges(); updatePreActionUI();
+  // slide the button disc from its previous seat to the new one
+  const btnEl = document.querySelector(
+    '#seats .dealer-button, #hsButton:not([hidden])');
+  if (btnEl && prevBtnRect && btnEl.animate &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches){
+    const owner = btnEl.id === "hsButton" ? 0
+      : +(btnEl.closest(".seat") || {}).dataset?.playerId;
+    const r = btnEl.getBoundingClientRect();
+    const dx = (prevBtnRect.left + prevBtnRect.width / 2) -
+      (r.left + r.width / 2);
+    const dy = (prevBtnRect.top + prevBtnRect.height / 2) -
+      (r.top + r.height / 2);
+    if (owner !== prevBtnOwner && (Math.abs(dx) > 4 || Math.abs(dy) > 4)){
+      const base = btnEl.id === "hsButton" ? "translateY(-50%) " : "";
+      btnEl.animate([
+        {transform: base + "translate(" + dx + "px," + dy + "px)"},
+        {transform: base + "translate(0,0)"}
+      ], {duration:520, easing:"cubic-bezier(.3,.7,.3,1)"});
+    }
+  }
 }
 /* ---------- 離席 (temporary sit-out) ----------
    Distinct from シートアウト (abandon the stack and finish):
    the tournament keeps running in real time, the hero's blinds
    and ante are posted as usual, and every hand dealt to the
    empty seat auto-folds — even in the BB where a check would be
-   possible. Returning is allowed at any moment but only takes
-   effect from the next hand: heroAwayHand latches the away
-   state for the hand in progress, so a mid-hand return cannot
-   rejoin that hand. If the blinds/ante blind the stack off,
-   it is an ordinary bust. */
+   possible. Returning before the button's fifth card is pitched
+   rejoins that very hand at once; once that card is out, the
+   hand is dead and the return takes effect from the next hand
+   (heroAwayHand latches it). If the blinds/ante blind the stack
+   off, the all-in hand still plays out to showdown. */
 function updateAwayUI(){
   const btn = $("awayBtn"); if (!btn) return;
-  const returning = !S.heroAway && S.heroAwayHand && S.heroHandActive;
+  const returning = !S.heroAway && S.heroAwayHand && S.heroHandActive &&
+    S.buttonFifthDealt;
   btn.textContent = S.heroAway ? "戻る" : "離席";
   btn.classList.toggle("away", S.heroAway);
   btn.setAttribute("aria-pressed", S.heroAway ? "true" : "false");
@@ -3795,6 +3872,13 @@ function setHeroAway(on, force){
     clearPreActions(); // no pre-selections from an empty seat
     if (S.heroHandActive && hero().inHand && !hero().folded)
       S.heroAwayHand = true; // this hand is folded away too
+  } else if (S.heroHandActive && S.heroAwayHand &&
+      !S.buttonFifthDealt && hero().inHand && !hero().folded){
+    // back before the button's fifth card: this hand is live
+    // again immediately, cards face-up, normal action
+    S.heroAwayHand = false;
+    setPhase("復帰しました");
+    setWaitMsg("", "ボタンの5枚目が配られる前に戻ったため、このハンドから復帰します");
   }
   updateAwayUI(); renderSeats(); renderHeroCards(false);
   // leaving on the hero's own turn folds that turn immediately,
@@ -4031,7 +4115,7 @@ function renderHeroCards(selectable){
   // cards stay face-down through the fold / collection, and only
   // the next hand after returning is face-up again. Returning
   // mid-hand does not reveal the current hand either.
-  const faceDown = !!(S.heroAwayHand && S.heroHandActive);
+  const faceDown = !!(S.heroAwayHand && S.heroHandActive && !h.showCards);
   // discard cards can be pre-selected from the pre-draw betting
   // round on, not only on the declaration turn itself
   const canSelect = !faceDown && (selectable || heroDrawPreSelectEligible());
@@ -4283,7 +4367,7 @@ function heroDecision(ctx){
     const h = hero();
     const maxTo = h.betRound + h.stack;
     const minRaiseTo = Math.min(maxTo, ctx.currentBet + ctx.minRaiseInc);
-    const canRaise = maxTo > ctx.currentBet;
+    const canRaise = maxTo > ctx.currentBet && ctx.canRaise !== false;
     const box = $("actions"); box.innerHTML = "";
     const row = document.createElement("div"); row.className = "act-row";
     const done = d => { endHeroClock();
@@ -4307,7 +4391,9 @@ function heroDecision(ctx){
     if (!canRaise){
       const wb = document.createElement("div"); wb.className = "raise-box wait-box";
       wb.innerHTML = '<div class="big">レイズはできません</div>' +
-        '<div class="small">コール（オールイン）かフォールドを選んでください</div>';
+        '<div class="small">' + (ctx.canRaise === false && ctx.toCall > 0
+          ? "相手はオールインです。コールかフォールドを選んでください"
+          : "コール（オールイン）かフォールドを選んでください") + "</div>";
       box.appendChild(wb);
     }
     if (canRaise){
@@ -4444,8 +4530,11 @@ function heroDrawDecision(){
     box.appendChild(hint);
     updateDrawBtn();
     // same clock as a betting turn: if the countdown runs out
-    // with no declaration, the hand is dead (null) — never a pat
+    // with no declaration, the hand is dead (null) — never a pat.
+    // An all-in hand is the exception: it can never be mucked,
+    // so it stands pat and plays out to showdown.
     beginHeroClock(() => {
+      if (hero().stack === 0 && hero().contrib > 0){ done([]); return; }
       S.heroDrawDeadReason = "clock";
       log("クロックのカウントダウンが終了し、宣言なしのため" +
         "フォールド（ハンドデッド）扱いになりました。", "hl");
@@ -4489,6 +4578,9 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
     const toCall = Math.max(0, currentBet - p.betRound);
     const ctx = { phase, toCall, currentBet, minRaiseInc, raises,
       posCat: p.posCat, raiserLate: lastRaiserLate,
+      // a raise needs somebody who can still respond: against an
+      // all-in with nobody else able to call, there is no raise
+      canRaise: active().some(q => q !== p && q.stack > 0),
       activeCount: active().length,
       wasAggressor: p.wasAggressor,
       oppDrawCounts: active().filter(q => q !== p && q.drawCount !== null).map(q => q.drawCount) };
@@ -4544,6 +4636,19 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
     // (BB facing only limps): never converted into a check
     if (d.type === "fold" && toCall === 0 && !d.away) d = {type:"check"};
     if (d.type === "check" && toCall > 0) d = {type:"fold"};
+    // An all-in player can never fold, whatever path produced the
+    // decision (away latch, clock, pre-selection, AI): their chips
+    // are already in and the hand plays out to showdown. The
+    // betting loop never asks a stackless player to act; this is
+    // the belt-and-braces guard for every other route.
+    if (d.type === "fold" && p.stack === 0 && p.contrib > 0)
+      d = {type: toCall > 0 ? "call" : "check"};
+    // No raise into an all-in nobody can answer: heads-up against
+    // an all-in (or the last stack facing all-ins) the choice is
+    // call or fold, never a raise.
+    if (d.type === "raise" &&
+        !active().some(q => q !== p && q.stack > 0))
+      d = {type: toCall > 0 ? "call" : "check"};
     if (d.type === "fold"){
       p.folded = true; p.lastAction = d.away ? "フォールド（離席中）"
         : d.clock ? "フォールド（クロック）" : "フォールド";
@@ -4679,54 +4784,44 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
 
 /* ---------- side pots / showdown ---------- */
 function distributePot(order){
-  // layers by live contribution; folded players' chips stay in and
-  // the dead ante joins the main layer (see deadContribOf)
-  const contribs = order.filter(p => liveContribOf(p) > 0)
-    .map(p => ({p, amt:liveContribOf(p)}));
-  const dead = order.reduce((a, p) => a + deadContribOf(p), 0);
-  const levels = [...new Set(contribs.map(c => c.amt))].sort((a,b) => a - b);
-  let prev = 0; const awards = []; let layerIdx = 0;
-  for (const lv of levels){
-    const layerPrev = prev;
-    const contributorCount = contribs.filter(c => c.amt >= lv).length;
-    const layer = contributorCount * (lv - prev) + (layerIdx === 0 ? dead : 0);
-    let eligible = contribs.filter(c => c.amt >= lv && !c.p.folded).map(c => c.p);
-    prev = lv;
-    if (layer <= 0) continue;
-    if (!eligible.length){
-      // Only folded players reached this layer (e.g. a folded big bet over
-      // two all-ins): the deepest live stack(s) win that portion.
-      const live = contribs.filter(c => !c.p.folded);
-      if (!live.length) continue;
-      const maxAmt = Math.max(...live.map(c => c.amt));
-      eligible = live.filter(c => c.amt === maxAmt).map(c => c.p);
-    }
+  // Merged layers by live contribution (potLayerInfo): folded
+  // players' chips and the dead ante sit inside the pot the live
+  // players contest, and a layer only one live player reached is
+  // that player's uncalled excess coming back -- never a side
+  // pot, and heads-up against an all-in there is a single pot
+  // plus any return, however uneven the folded money was.
+  const info = potLayerInfo(order);
+  const awards = [];
+  info.forEach((layer, layerIdx) => {
+    const eligible = layer.eligible;
     let best = null;
-    eligible.forEach(p => { const e = evalHand(p.cards); if (!best || cmpEval(e, best) < 0) best = e; });
-    const winners = eligible.filter(p => cmpEval(evalHand(p.cards), best) === 0)
+    eligible.forEach(p => { const e = evalHand(p.cards);
+      if (!best || cmpEval(e, best) < 0) best = e; });
+    const winners = eligible
+      .filter(p => cmpEval(evalHand(p.cards), best) === 0)
       .sort((a, b) => {
         const ia = order.indexOf(a), ib = order.indexOf(b);
         return (ia === 0 ? 99 : ia) - (ib === 0 ? 99 : ib); // odd chip: SB side first
       });
     const unit = currentChipUnit();
-    const share = Math.floor(layer / winners.length / unit) * unit;
-    let rest = layer - share * winners.length;
+    const share = Math.floor(layer.amt / winners.length / unit) * unit;
+    let rest = layer.amt - share * winners.length;
     winners.forEach((w, i) => {
       let amt = share;
       if (rest >= unit){ amt += unit; rest -= unit; }
       if (i === 0 && rest > 0 && rest < unit){ amt += rest; rest = 0; }
-      awards.push({p:w, amt, layer, layerIdx, layerPrev, level:lv,
-        eligibleCount:eligible.length, eligibleIds:eligible.map(q => q.id),
-        contributorCount,
-        // a layer only one (still live) player ever put chips into
-        // is that player's own uncalled excess coming back, not a
-        // pot anyone won. A folded player's unmatched chips are
-        // pot money for the deepest live hand, never a "return".
-        returnOnly:eligible.length === 1 && contributorCount === 1 &&
-          contribs.some(c => c.amt >= lv && c.p === eligible[0])});
+      awards.push({p:w, amt, layer:layer.amt, layerIdx,
+        level:layer.level,
+        eligibleCount:eligible.length,
+        eligibleIds:eligible.map(q => q.id),
+        contributorCount:layer.contributorCount,
+        // a layer only one live player ever put chips into is
+        // that player's own uncalled excess coming back, not a
+        // pot anyone won
+        returnOnly:eligible.length === 1 &&
+          layer.contributorCount === 1});
     });
-    layerIdx++;
-  }
+  });
   return awards;
 }
 /* Plan the physical chip movements for an award against a source
@@ -4977,8 +5072,12 @@ async function awardPot(order, active){
     byLayer.get(a.layerIdx).awards.push(a);
   });
   const layers = [...byLayer.values()];
-  layers.forEach((l, i) => l.label = layers.length > 1
-    ? (i === 0 ? "メインポット" : "サイドポット" + (layers.length > 2 ? i : "")) : "ポット");
+  layers.forEach((l, i) => l.label =
+    l.awards.every(a => a.returnOnly) ? "未コール分返却"
+    : layers.filter(x => !x.awards.every(a => a.returnOnly)).length > 1
+      ? (i === 0 ? "メインポット" : "サイドポット" +
+          (layers.length > 2 ? i : ""))
+      : "ポット");
   const grossById = new Map();
   const returnById = new Map();
   const winnerIds = new Set();
@@ -5035,7 +5134,7 @@ async function awardPot(order, active){
   const contestedLayers = layers.filter(l => l.eligibleCount >= 2);
   const eligibleSets = new Set(contestedLayers.map(l =>
     (l.eligibleIds || []).slice().sort((a, b) => a - b).join(",")));
-  const realSidePot = !foldOut &&
+  const realSidePot = !foldOut && active.length > 2 &&
     active.some(p => p.stack === 0 && p.contrib > 0) &&
     contestedLayers.length >= 2 && eligibleSets.size >= 2;
   chipTracePush("award-decided", {foldOut, realSidePot, split:isSplit,
@@ -5043,7 +5142,7 @@ async function awardPot(order, active){
     netted:Object.fromEntries(nettedById),
     net:Object.fromEntries(winnersList.map(p => [p.id, p.winNet])),
     layers:layers.map(l => ({amt:l.amt, eligible:l.eligibleCount}))});
-  S.potLayers = null; S.potLayerPiles = null;
+  S.potLayers = null; S.potLayerPiles = null; S.potLayerLabels = null;
   const src = awardSourceState(order);
   if (realSidePot){
     const nettedPending = new Set(nettedById.keys());
@@ -5100,14 +5199,13 @@ async function awardPot(order, active){
       phaseText, null, [...nettedById.keys()]);
     if (S.ended) return;
   }
-  S.potLayers = null; S.potLayerPiles = null;
+  S.potLayers = null; S.potLayerPiles = null; S.potLayerLabels = null;
   order.forEach(p => {
     if (p.nettedChangeTotal > 0){ // safety: never carry netting over
       p.frontChips = pileSum(p.frontPile);
       p.nettedChangeTotal = 0; p.nettedChangeLeft = 0;
     }
   });
-  order.forEach(consolidatePlayer); // dealer tidies oversized stacks
   renderSeats();
   chipTracePush("award-done", {gross:Object.fromEntries(grossById)});
 }
@@ -5753,10 +5851,15 @@ function planTableBreak(){
   });
   shuffleArr(slots);
   const movers = shuffleArr(victim.seats.slice());
-  const moves = movers.map((id, i) => ({
-    p:S.players[id], from:victim,
-    to:slots[i] || recipients.slice().sort((a, b) => a.seats.length - b.seats.length)[0]
-  }));
+  const simSize = new Map(recipients.map(t => [t.id, t.seats.length]));
+  const moves = movers.map((id, i) => {
+    let to = slots[i];
+    if (!to || simSize.get(to.id) >= TABLE_MAX)
+      to = recipients.slice()
+        .sort((a, b) => simSize.get(a.id) - simSize.get(b.id))[0];
+    simSize.set(to.id, simSize.get(to.id) + 1);
+    return {p:S.players[id], from:victim, to};
+  });
   return {type:"table-break", moves, removeTables:[victim], startTables:recipients};
 }
 function planDiffBalance(){
@@ -5801,20 +5904,26 @@ function planBalanceActionInner(){
   // before a newcomer would have to wait at a short table.
   const openPlan = planEarlyOpenTable();
   if (openPlan) return openPlan;
-  if (pendingSeatCount() > 0) return null; // other balancing lets them sit first
   // Too many tables for the players left: break one and redistribute
-  // evenly. Early on this restores the closest-to-6 spread after busts; after
-  // reg close it packs down to the minimum number of 7max tables.
-  // Late registration never breaks a table just to pack to 7: tables
-  // grow to 7 by seating and filling instead.
-  if (earlyShortTablePhase() || !regOpen()){
+  // evenly. Early on this restores the closest-to-6 spread after
+  // busts; from the final registration level on -- and strictly
+  // after registration closes -- tables pack down to the minimum
+  // number of 7max tables (41 players = 6 tables, 43 = 7), never
+  // leaving a row of 5-6 handed tables running. A newcomer still
+  // walking to a seat does not block the break: they are counted
+  // in the total and sit at a surviving table.
+  const packing = earlyShortTablePhase() || !regOpen() ||
+    (S.struct && S.level >= S.struct.regClose);
+  if (packing){
     // A waiting-for-10 table is never broken back into the main
     // table after a bust (7+1 -> 6+1 stays); newcomers fill the
     // waiting table and it evens to 5/5 at 10 seated instead.
-    if (S.tables.length > desiredTableCount(seatedTotal()) &&
+    if (S.tables.length >
+          desiredTableCount(seatedTotal() + pendingSeatCount()) &&
         !S.tables.some(t => t.waitingForTen))
       return planTableBreak();
   }
+  if (pendingSeatCount() > 0) return null; // other balancing lets them sit first
   updateImbalanceClock();
   if (imbalanceDue()) return planDiffBalance();
   return null;
@@ -5854,22 +5963,18 @@ function balanceTracePush(ev){
   S.balanceTrace.push(ev);
 }
 function heroWaitUntilFor(transits){
-  // How long the hero's table must wait for these moves, live-style:
-  // hero moving -> until they (and everyone joining that table) sit;
-  // players arriving at the hero's table -> until they sit.
-  // Players leaving the hero's table never hold it up: they rack
-  // their chips and stand in parallel while the dealer collects,
-  // washes, shuffles and deals the next hand to those who stayed.
+  // Balancing never stops play. Players arriving at the hero's
+  // table do not hold it up at all: the dealer deals the next
+  // hand to those already seated and the mover joins from the
+  // following hand when they arrive. Only the hero physically
+  // moving tables waits -- for their own arrival, not for
+  // everyone else joining that table.
   let until = vnow();
   const heroTr = transits.find(tr => tr.p.isHero);
   for (const tr of transits){
     if (tr.arrived) continue;
     let target = null;
-    if (heroTr){
-      if (tr.to.id === heroTr.to.id) target = tr.arriveAt;
-    } else if (tr.to.id === S.heroTableId){
-      target = tr.arriveAt;
-    }
+    if (heroTr && tr === heroTr) target = tr.arriveAt;
     if (target === null) continue;
     until = Math.max(until, target);
     // The event timer may not have fired yet even though its time
@@ -6076,7 +6181,7 @@ function attemptBalanceTick(){
   // background-only balancing from the clock tick; anything touching
   // the hero's table waits for the gap between hero hands, and
   // unrelated tables keep playing while movers walk
-  if (!S.started || S.ended || S.onBreak) return;
+  if (!S.started || S.ended) return;
   const plan = planBalanceAction();
   if (!plan) return;
   const heroInvolved = plan.moves.some(m =>
@@ -6234,7 +6339,7 @@ function collectHands(order){
   S.centerPot = 0; S.centerPile = {}; S.chipsInFlight = 0; S.inFlightPile = {};
   S.collectedChangeInFlight = 0;
   S.changeInFlight = 0; S.changeInFlightPile = {};
-  S.potLayers = null; S.potLayerPiles = null; S.deckVisible = false;
+  S.potLayers = null; S.potLayerPiles = null; S.potLayerLabels = null; S.deckVisible = false;
   S.cardState = null; S.dealerCardMode = ""; // burn/muck collected with the hands
   renderSeats(); renderHeroCards(false);
 }
@@ -6285,6 +6390,8 @@ async function runDrawPhase(order){
     if (p.isHero){
       discards = await heroDrawDecision();
       if (S.ended) return null;
+      if (discards === null && p.stack === 0 && p.contrib > 0)
+        discards = []; // all-in: never mucked, stands pat
       if (discards === null){
         // no declaration: away from the seat, or the called clock
         // ran out — either way the hand is dead and mucked whole,
@@ -6351,11 +6458,13 @@ async function runDrawPhase(order){
   const totalDraw = declarations.reduce((a, d) => a + d.discards.length, 0);
   S.preActionWindow = false; S.drawDeclareWindow = false;
   S.preFold = false; S.preCheckFold = false;
+  const postBettingPossible =
+    declarations.filter(d => d.p.stack > 0).length >= 2;
   // declarations are done: pre-selection for the post-draw round
   // opens now, through the burn and delivery — チェック alone if
   // the hero acts first post-draw, チェック/フォールド if a
   // player ahead could still bet into them
-  S.postDrawWindow = true; S.heroActedThisRound = false;
+  S.postDrawWindow = postBettingPossible; S.heroActedThisRound = false;
   setPhase("全員の交換枚数宣言が終わりました");
   setWaitMsg("", "バーンと交換カード配布を待っています…");
   renderSeats(); renderHeroCards(false);
@@ -6503,7 +6612,9 @@ async function runDrawPhase(order){
   S.lastDrawProcedure = Object.assign({}, plan, {after:cardCounts(S.cardState),
     delivered:totalDraw});
   drawTracePush("distribution-complete", {procedure:plan.procedure, totalDraw});
-  setWaitMsg("", "ポストドローのアクションを待っています…");
+  setWaitMsg("", postBettingPossible
+    ? "ポストドローのアクションを待っています…"
+    : "オールインのため、ショーダウンします…");
   renderSeats();
   return declarations;
 }
@@ -6734,7 +6845,8 @@ async function playHeroHand(){
   }
   S.handNo++; S.heroHands++;
   S.heroHandActive = true;
-  S.heroAwayHand = S.heroAway; // returning mid-hand rejoins next hand
+  S.buttonFifthDealt = false;
+  S.heroAwayHand = S.heroAway; // latched once the button's 5th card is out
   clearPreActions(); S.drawDeclareWindow = false; S.bettingPhase = null;
   S.preActionWindow = false; S.dealingWindow = false; S.postDrawWindow = false;
   // Blind rotation belongs to the established players; a player
@@ -6765,7 +6877,7 @@ async function playHeroHand(){
   S.pot = 0; S.centerPot = 0; S.centerPile = {}; S.chipsInFlight = 0;
   S.inFlightPile = {}; S.changeInFlight = 0; S.changeInFlightPile = {};
   S.nettedInFlight = 0;
-  S.potLayers = null; S.potLayerPiles = null; S.deckVisible = false;
+  S.potLayers = null; S.potLayerPiles = null; S.potLayerLabels = null; S.deckVisible = false;
   S.cardState = null; S.dealerCardMode = ""; S.drawTrace = []; S.chipTrace = [];
   S.lastDrawProcedure = null;
   S.heroSlots = [null, null, null, null, null];
@@ -6827,6 +6939,12 @@ async function playHeroHand(){
       await flight;
       p.cards.push(card);
       p.visHeld = p.cards.length;
+      if (round === 4 && p === order[0]){
+        // the button's fifth card is out: an absent hero can no
+        // longer rejoin this hand, only the next
+        S.buttonFifthDealt = true;
+        updateAwayUI();
+      }
       if (p.isHero){ S.heroSlots[round] = card; renderHeroCards(false); }
       renderSeats();
       if (S.ended) return;
@@ -6838,14 +6956,11 @@ async function playHeroHand(){
   renderHeroCards(false); renderSeats();
   await sleep(rf(800, 1300)); if (S.ended) return;
   if (S.heroAwayHand && hero().stack === 0 && hero().contrib > 0){
-    // the blind/ante took the last chips: the empty seat's hand
-    // is still mucked, and the hero busts at the end of the hand
-    // like any other bust (betting would skip an all-in seat)
-    const h = hero();
-    h.folded = true; h.lastAction = "フォールド（離席中）";
-    if (S.cardState && h.cards.length) S.cardState.muck.push(...h.cards);
-    h.cards = []; h.visHeld = 0;
-    S.heroSlots = [null, null, null, null, null];
+    // the blind/ante took the last chips: the seat is all-in, so
+    // the hand is NOT mucked -- it plays out face-down, stands
+    // pat at the draw, and is shown at showdown like any other
+    // all-in. Betting simply skips the stackless seat.
+    hero().lastAction = "オールイン（離席中）";
     clearPreActions(); renderSeats(); renderHeroCards(false);
   }
 
@@ -6876,6 +6991,20 @@ async function playHeroHand(){
     // replacements from the SB side in push-and-pull motion.
     const drawn = await runDrawPhase(order);
     if (!drawn || S.ended) return;
+    active = order.filter(p => !p.folded);
+    if (active.length > 1 && active.filter(p => p.stack > 0).length < 2){
+      // All-in heads-up (or one stack left against all-ins):
+      // there is no post-draw betting at all -- nobody can be
+      // bet into, so no check/bet choice is offered and the
+      // hand goes straight to showdown.
+      S.preActionWindow = false; S.postDrawWindow = false;
+      S.drawDeclareWindow = false; S.bettingPhase = null;
+      clearPreActions();
+      setPhase("オールイン：ショーダウンへ");
+      setWaitMsg("", "オールインのためポストドローのアクションはありません。ショーダウンします…");
+      renderSeats(); renderHeroCards(false);
+      await sleep(rf(900, 1400)); if (S.ended) return;
+    } else {
     // post-draw: the fold / check-fold pre-selection window opens
     // now, before the first post-draw action, so even the first
     // player to act can pre-select during this wait
@@ -6903,6 +7032,7 @@ async function playHeroHand(){
     await bettingRound(order, firstPost, "post", 0, bb, 0);
     if (S.ended) return;
     active = order.filter(p => !p.folded);
+    }
     // Post-draw front bets stay in front of their seats. They are
     // awarded directly from there (winner's own bet returns to
     // their stack); awardPot only gathers them into the centre
@@ -7125,7 +7255,7 @@ function seatProcedurePhase(p){
 }
 function showSeatProcedure(p){
   if (!p.entryLabel || !p.procedureUntil) return;
-  if (p.tableId !== S.heroTableId || S.onBreak || hero().inTransit) return;
+  if (p.tableId !== S.heroTableId || hero().inTransit) return;
   if (S.heroHandActive) return; // never announced over a running hand
   const msg = seatProcedurePhase(p);
   setPhase(msg.phase);
@@ -7305,16 +7435,10 @@ function processEntries(){
 /* ---------- background tables ---------- */
 function backgroundHand(table){
   if (!table.started){ table.nextHandAt = vnow() + 60000; return; } // waiting: no hand, no blinds
-  // Balancing pauses are local and one-sided: a destination table
-  // waits until everyone walking to it has sat down, but a donor
-  // table never waits for its movers to rack and stand — it deals
-  // the next hand to those who stayed, in parallel. Other tables
-  // play on regardless.
-  const incoming = incomingTo(table.id);
-  if (incoming.length){
-    table.nextHandAt = Math.max(...incoming.map(tr => tr.arriveAt)) + rf(15000, 40000);
-    return;
-  }
+  // Balancing never stops play at any table: a destination table
+  // deals the next hand to those already seated and movers join
+  // from the following hand; a donor table likewise deals on
+  // while its movers rack and stand.
   const procedure = seatProcedurePendingAt(table.id);
   if (procedure.length){ // newcomer still being checked in: no immediate deal
     table.nextHandAt = Math.max(...procedure.map(pl => pl.procedureUntil)) + 4000;
@@ -7405,15 +7529,39 @@ function backgroundHand(table){
   const weights = contestants.map(p => p.skill === "strong" ? 1.35 : p.skill === "mid" ? 1.0 : 0.72);
   let x = rnd() * weights.reduce((a,b) => a + b, 0), wi = 0;
   for (let i = 0; i < weights.length; i++){ x -= weights[i]; if (x <= 0){ wi = i; break; } }
-  const potTotal = commits.reduce((a,b) => a + b, 0);
   const potPile = {};
   contestants.forEach((p, i) => {
     const payment = payFromStack(p, commits[i]);
     pileAddInto(potPile, payment.exactPile);
     settleChangeNow(p, payment);
   });
-  contestants[wi].stack += potTotal;
-  pileAddInto(contestants[wi].chips, potPile);
+  // Layered like a real side pot: rank the contestants (the
+  // weighted winner first, the rest shuffled), then each layer
+  // goes to the best-ranked player who actually put chips into
+  // it. A short all-in can never win the unmatched excess, and
+  // an all-in hand is never folded out of its own pot.
+  const ranked = [contestants[wi],
+    ...shuffleArr(contestants.filter((_, i) => i !== wi))];
+  const levels = [...new Set(commits.filter(c => c > 0))]
+    .sort((a, b) => a - b);
+  let prevLv = 0;
+  const awardById = new Map();
+  for (const lv of levels){
+    const layerAmt = commits.filter(c => c >= lv).length * (lv - prevLv);
+    prevLv = lv;
+    const winner = ranked.find(p =>
+      commits[contestants.indexOf(p)] >= lv);
+    if (winner && layerAmt > 0)
+      awardById.set(winner.id, (awardById.get(winner.id) || 0) + layerAmt);
+  }
+  // physical piles follow the same amounts (dealer exchange only
+  // if the denominations cannot be split that way)
+  const awardList = [...awardById.entries()];
+  const split = splitPile(potPile, awardList.map(([, amt]) => amt));
+  awardList.forEach(([id, amt], i) => {
+    S.players[id].stack += amt;
+    pileAddInto(S.players[id].chips, split.piles[i]);
+  });
   // blind/ante attrition for the rest of the table (chips move to the pot winner over time)
   const others = seated.filter(p => !contestants.includes(p));
   if (others.length && rnd() < .8){
@@ -7422,7 +7570,6 @@ function backgroundHand(table){
       Math.max(currentChipUnit(), roundToChipUnit(bb * rf(.5, 1.2))));
     transferChips(payer, contestants[wi], amt);
   }
-  seated.forEach(consolidatePlayer);
   const busted = seated.filter(p => p.stack === 0);
   busted.forEach(p => handleBust(p, remaining()));
   // hand cycle includes the dealer's between-hands work: collect /
@@ -7463,8 +7610,8 @@ function showBalanceWait(transits){
   const out = transits.filter(tr => tr.from && tr.from.id === S.heroTableId && !tr.left);
   const into = transits.filter(tr => tr.to.id === S.heroTableId);
   if (out.length && into.length){
+    // announcement only: play continues, arrivals join next hand
     setPhase("バランシング：" + names(out) + "が移動し、" + names(into) + "がこの卓へ移動してきます");
-    setWaitMsg("バランシング中", "移動してくるプレイヤーの到着を待っています…");
   } else if (out.length){
     // Announcement only: the mover racks and stands in parallel
     // while this table deals on — no waiting screen for them.
@@ -7473,7 +7620,6 @@ function showBalanceWait(transits){
     setPhase("バランシング：" + names(out) + "が" + dest + "へ移動します");
   } else if (into.length){
     setPhase("バランシング：" + names(into) + "がこの卓へ移動してきます");
-    setWaitMsg("バランシング中", names(into) + "の到着を待っています…");
   }
   renderSeats();
 }
@@ -7531,10 +7677,10 @@ async function balanceTables(){
       await sleep(started.heroWaitUntil - vnow());
       if (S.ended) return;
     } else if (started.transits.some(tr =>
-        tr.from && tr.from.id === S.heroTableId && !tr.left)){
-      // Movers leaving this table only: announce who moves (their
-      // seat shows "◯◯へ移動します" while they rack) and deal on
-      // immediately — no waiting screen, no pause.
+        (tr.from && tr.from.id === S.heroTableId && !tr.left) ||
+        tr.to.id === S.heroTableId)){
+      // Movers leaving or arriving: announce it and deal on
+      // immediately — no waiting screen, no pause either way.
       showBalanceWait(started.transits);
     }
     // Loop: with only outgoing movers the active-transit branch
@@ -7809,35 +7955,53 @@ async function doBreak(){
       }
     }
   }
-  // colour-up during the break, table by table (chip race per
-  // table), plus consolidation into higher denominations
-  const colorDenoms = colorUpDenoms();
-  const colorSummaries = [];
-  S.tables.forEach(t => {
-    const summary = performColorUp(
-      t.seats.map(id => S.players[id]), "break", t.id);
-    if (summary) colorSummaries.push(summary);
-  });
-  const pendingSummary = performColorUp(
-    S.players.filter(pl => pl.alive && pl.pendingSeat), "break-pending", null);
-  if (pendingSummary) colorSummaries.push(pendingSummary);
-  S.players.filter(pl => pl.alive).forEach(consolidatePlayer);
-  log("ブレイク（" + BREAK_MIN + "分）。チップアップを行います。", "sys");
-  setPhase("ブレイク中（カラーアップ中）");
-  const denomText = colorDenoms.length
-    ? colorDenoms.map(d => fmt(d) + "チップ").join("・") : "小額チップ";
-  const steps = [
+  // Colour-up during the break only when a denomination has
+  // actually become unnecessary (100 chips are still needed at
+  // 400-800 / ante 1,200, so that break has no colour-up at
+  // all), and each denomination exactly once, tournament-wide.
+  const colorDenoms = colorUpDenoms().filter(d => !S.colorUpDone[d]);
+  const summary = colorDenoms.length
+    ? performColorUp(S.players.filter(pl => pl.alive), "break", null)
+    : null;
+  const denomText = summary
+    ? summary.denoms.map(d => fmt(d) + "チップ").join("・") : "";
+  log("ブレイク（" + BREAK_MIN + "分）。" +
+    (summary ? "チップアップを行います。" :
+      "エントリー受付はブレイク中も続きます。"), "sys");
+  setPhase(summary ? "ブレイク中（カラーアップ中）" : "ブレイク中");
+  const steps = summary ? [
     "ディーラーが" + denomText + "を回収しています…",
-    colorSummaries.length
-      ? "カラーアップ中：端数はチップレースで処理しています…"
-      : "チップ交換中：高額チップへ両替して山を整理しています…",
+    "カラーアップ中：端数はチップレースで処理しています…",
     "各卓でスタックと内訳を確認しています…",
     "カラーアップ完了。再開までお待ちください…"
+  ] : [
+    "エントリー／リエントリーの受付が続いています…",
+    "新規プレイヤーが着席し、レシート確認と初期スタックの受け渡しが行われています…",
+    "各卓でスタックを確認しています…",
+    "再開までお待ちください…"
   ];
+  // Registration does not pause for the break: entries and
+  // re-entries are received, newcomers walk to their seats, and
+  // receipt check / stack handover run at every started table
+  // (one at a time per table) while play is stopped. Balancing
+  // moves not touching the hero's table also proceed.
   for (let i = 0; i < steps.length; i++){
     setWaitMsg("ブレイク中", steps[i]);
-    renderStatus();
-    await sleep(BREAK_MIN * 60000 / steps.length);
+    renderStatus(); renderSeats();
+    const stepEnd = vnow() + BREAK_MIN * 60000 / steps.length;
+    while (!S.ended && vnow() < stepEnd){
+      processEntries();
+      processPendingSeats();
+      for (const t of S.tables){
+        if (!t.started) continue;
+        if (seatProcedurePendingAt(t.id).length) continue;
+        const queued = seatProcedureQueuedAt(t.id)[0];
+        if (queued) startSeatProcedure(queued, t);
+      }
+      attemptBalanceTick();
+      renderStatus();
+      await sleep(Math.min(5000, Math.max(0, stepEnd - vnow())));
+    }
     if (S.ended) return;
   }
   S.onBreak = false;
@@ -8085,8 +8249,10 @@ async function mainLoop(){
         tableById(S.heroTableId).seats.length < 2 ||
         waitingTables().some(t => waitingResolutionDue(t)) || imbalanceDue() ||
         planEarlyOpenTable() ||
-        ((earlyShortTablePhase() || !regOpen()) &&
-          S.tables.length > desiredTableCount(seatedTotal())))
+        ((earlyShortTablePhase() || !regOpen() ||
+            S.level >= S.struct.regClose) &&
+          S.tables.length >
+            desiredTableCount(seatedTotal() + pendingSeatCount())))
       await balanceTables();
     if (S.ended) return;
     // colour-up between hands when there is no break in between
@@ -8094,12 +8260,12 @@ async function mainLoop(){
     // small chips has just sat down)
     const heroTableNow = tableById(S.heroTableId);
     if (heroTableNow && colorUpDueForTable(heroTableNow)){
-      const denoms = colorUpDenoms();
       const summary = performColorUp(
         heroTableNow.seats.map(id => S.players[id]),
         "between-hands", heroTableNow.id);
       if (summary){
-        setPhase("カラーアップ：" + denoms.map(d => fmt(d)).join("・") +
+        setPhase("カラーアップ：" +
+          summary.denoms.map(d => fmt(d)).join("・") +
           "チップを両替しています…");
         setWaitMsg("カラーアップ中",
           "端数はチップレースで処理しています。クロックは進み続けます…");
@@ -8107,8 +8273,6 @@ async function mainLoop(){
         await sleep(rf(20000, 40000));
         if (S.ended) return;
       }
-    } else if (heroTableNow) {
-      heroTableNow.seats.forEach(id => consolidatePlayer(S.players[id]));
     }
     if (heroWaitingTable()){
       await heroWaitingLoop();
@@ -8219,7 +8383,7 @@ function startTournament(){
     waitingOpened:0, waitingResolved:0, balanceMoves:0, tableBreaks:0, earlyTablesOpened:0,
     drawNormal:0, drawCaseA:0, drawCaseB:0, drawCaseC:0, drawReshuffles:0, drawBurns:0,
     chipChanges:0, chipExchanges:0, colorUps:0};
-  S.colorUpAdjustment = 0; S.lastColorUp = null;
+  S.colorUpAdjustment = 0; S.lastColorUp = null; S.colorUpDone = {};
   S.centerPile = {}; S.inFlightPile = {}; S.changeInFlight = 0;
   S.changeInFlightPile = {}; S.potLayerPiles = null;
   S.entryTimes = []; S.imbalanceSince = 0; S.balanceLog = []; S.balancePending = false;
@@ -8902,7 +9066,7 @@ if (TEST){
     S.heroHandActive = false; S.pot = 0; S.centerPot = 0; S.centerPile = {};
     S.chipsInFlight = 0; S.inFlightPile = {}; S.changeInFlight = 0;
     S.changeInFlightPile = {}; S.nettedInFlight = 0;
-    S.potLayers = null; S.potLayerPiles = null;
+    S.potLayers = null; S.potLayerPiles = null; S.potLayerLabels = null;
     S.colorUpAdjustment = 0; S.lastColorUp = null; S.handOrder = [];
     S.deckVisible = false; S.heroSlots = []; clearPreActions(); S.balancePending = false;
     S.drawDeclareWindow = false; S.bettingPhase = null; S.heroActedThisRound = false;
@@ -9873,7 +10037,7 @@ if (TEST){
     S.heroSlots = hero().cards.slice();
     S.discardSel = new Set();
     S.pot = 3600; S.centerPot = 3600; S.centerPile = {500:6, 100:6};
-    S.potLayers = null; S.potLayerPiles = null;
+    S.potLayers = null; S.potLayerPiles = null; S.potLayerLabels = null;
     syncStagedChipPiles(order);
     S.ended = false;
     renderSeats(); renderHeroCards(false);
@@ -9948,7 +10112,7 @@ if (TEST){
     S.pot = 0; S.centerPot = 0; S.centerPile = {}; S.chipsInFlight = 0;
     S.inFlightPile = {}; S.changeInFlight = 0; S.changeInFlightPile = {};
     S.nettedInFlight = 0;
-    S.potLayers = null; S.potLayerPiles = null;
+    S.potLayers = null; S.potLayerPiles = null; S.potLayerLabels = null;
     S.chipTrace = []; S.chipLabelLog = []; S.centerChipLabel = "";
     S.ended = false;
     const foldOthers = keep => order.forEach((pl, i) => {
@@ -10417,7 +10581,7 @@ if (TEST){
       ["pot4000", {1000:2, 500:3, 100:5}],
       ["pot10000", {5000:1, 1000:3, 500:3, 100:5}],
       ["allin30000", {5000:4, 1000:7, 500:4, 100:10}],
-      ["pot60000", {10000:2, 5000:5, 1000:9, 500:8, 100:20}]
+      ["pot60000", {5000:9, 1000:9, 500:8, 100:20}]
     ];
     const probe = (pile, small, maxWidth) => {
       const host = document.createElement("div");
@@ -10465,7 +10629,7 @@ if (TEST){
     });
     S.handOrder = order; S.chipsInFlight = 0; S.inFlightPile = {};
     S.centerPot = 0; S.centerPile = {}; S.pot = 0;
-    S.potLayers = null; S.potLayerPiles = null; S.chipTrace = [];
+    S.potLayers = null; S.potLayerPiles = null; S.potLayerLabels = null; S.chipTrace = [];
     const h = hero();
     h.cards = heroCards.slice(); S.heroSlots = heroCards.slice();
     S.discardSel = new Set();
@@ -11004,12 +11168,13 @@ if (TEST){
     const splitExact = splitPile({500:2, 100:6}, [800, 800]);
     const splitExchange = splitPile({1000:1, 500:1, 100:1}, [800, 800]);
     const consolidated = consolidatePile(
-      {100:23, 500:12, 1000:27, 5000:12, 10000:12, 25000:9});
+      {100:23, 500:12, 1000:27, 5000:12});
     // colour-up race at A Lv9 (100s removed): odd 300/0/300/200,
     // the 300 stack must not be eliminated
     const saved = {struct:S.struct, level:S.level,
       adjustment:S.colorUpAdjustment, lastColorUp:S.lastColorUp,
-      colorUps:S.stats.colorUps};
+      colorUpDone:S.colorUpDone, colorUps:S.stats.colorUps};
+    S.colorUpDone = {};
     S.struct = STRUCTS.A; S.level = 9;
     const racePlayers = [
       fake(910, 30300, {100:13, 500:4, 1000:7, 5000:4}),
@@ -11027,7 +11192,8 @@ if (TEST){
           unit:currentChipUnit(lv), colorUp:colorUpDenoms(lv)}));
     }
     Object.assign(S, {struct:saved.struct, level:saved.level,
-      colorUpAdjustment:saved.adjustment, lastColorUp:saved.lastColorUp});
+      colorUpAdjustment:saved.adjustment, lastColorUp:saved.lastColorUp,
+      colorUpDone:saved.colorUpDone});
     S.stats.colorUps = saved.colorUps;
     return {
       startingPile:pileCopy(STARTING_PILE),
@@ -11040,7 +11206,7 @@ if (TEST){
         chipsAfter:pileCopy(over.chips)},
       splitExact, splitExchange,
       consolidated:{pile:consolidated, sum:pileSum(consolidated),
-        beforeSum:pileSum({100:23, 500:12, 1000:27, 5000:12, 10000:12, 25000:9})},
+        beforeSum:pileSum({100:23, 500:12, 1000:27, 5000:12})},
       colorUp:{before:raceBefore, after:raceAfter,
         adjustment:race ? race.adjustment : null,
         accounted:raceAfter === raceBefore + (race ? race.adjustment : 0),
@@ -11049,6 +11215,56 @@ if (TEST){
           pileSumOk:pileSum(pl.chips) === pl.stack,
           has100:(pl.chips[100] || 0) > 0}))},
       units};
+  };
+  /* all-in accounting: heads-up vs an all-in is one pot (plus
+     any uncalled return) however uneven the folded money was;
+     a real side pot needs 3+ live players */
+  window.__allinSample = () => {
+    const mk = (id, contrib, dead, folded, stack, cards) =>
+      ({id, contrib, deadContrib:dead, folded, stack, cards,
+        inHand:true, isHero:id === 0});
+    const low = [{r:7,s:0},{r:5,s:1},{r:4,s:2},{r:3,s:3},{r:2,s:0}];
+    const mid = [{r:9,s:0},{r:7,s:1},{r:5,s:2},{r:3,s:3},{r:2,s:1}];
+    const high = [{r:13,s:0},{r:11,s:1},{r:8,s:2},{r:5,s:3},{r:2,s:2}];
+    // screenshot case: BB all-in, UTG live, folded SB/BTN money,
+    // dead ante -- one pot, excess over the all-in returned
+    const hu = [mk(1, 3300, 1800, false, 0, mid),
+      mk(2, 4800, 0, false, 26900, low),
+      mk(3, 600, 0, true, 28300, high),
+      mk(4, 0, 0, true, 40000, high)];
+    const huInfo = potLayerInfo(hu);
+    const huAwards = distributePot(hu);
+    // 3-way: short all-in, mid all-in, big stack covering both
+    const three = [mk(1, 2000, 0, false, 0, low),
+      mk(2, 5000, 0, false, 0, mid),
+      mk(3, 9000, 0, false, 40000, high),
+      mk(4, 1000, 0, true, 20000, high)];
+    const threeInfo = potLayerInfo(three);
+    const threeAwards = distributePot(three);
+    const saved = {struct:S.struct, level:S.level,
+      colorUpDone:S.colorUpDone};
+    S.colorUpDone = {};
+    const colorLevels = {};
+    for (const key of ["A", "B"]){
+      S.struct = STRUCTS[key];
+      colorLevels[key] = [5, 6, 7, 8, 9, 10, 13, 14].map(lv =>
+        ({level:lv, blinds:blindsAt(lv), colorUp:colorUpDenoms(lv)}));
+    }
+    Object.assign(S, saved);
+    const sum = list => list.reduce((a, x) => a + (x.amt || 0), 0);
+    return {
+      huLayers:huInfo.map(l => ({amt:l.amt,
+        eligible:l.eligible.map(q => q.id)})),
+      huAwards:huAwards.map(a => ({id:a.p.id, amt:a.amt,
+        returnOnly:a.returnOnly, layerIdx:a.layerIdx})),
+      huTotal:sum(huAwards),
+      threeLayers:threeInfo.map(l => ({amt:l.amt,
+        eligible:l.eligible.map(q => q.id)})),
+      threeAwards:threeAwards.map(a => ({id:a.p.id, amt:a.amt,
+        returnOnly:a.returnOnly, layerIdx:a.layerIdx})),
+      threeTotal:sum(threeAwards),
+      colorLevels,
+      denoms:CHIP_DENOMS_ASC.slice()};
   };
   window.__heroRaiseSample = () => {
     const savedPot = S.pot;
