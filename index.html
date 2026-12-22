@@ -701,7 +701,7 @@
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-22-ante-center</p>
+    <p class="build-tag">build 2026-12-23-move-freeze-fix</p>
 
   </section>
 
@@ -6292,8 +6292,8 @@ function startBalancePlan(plan){
     player.lastAction = moveDestLabel(plan, to) + "へ移動します";
     transits.push(tr);
     S.transits.push(tr);
-    if (from) sleep(Math.max(0, leaveAt - vnow())).then(() => moverLeaves(tr));
-    sleep(Math.max(0, arriveAt - vnow())).then(() => moverArrives(tr));
+    if (from) sleep(Math.max(0, leaveAt - vnow())).then(() => safeMoverLeaves(tr));
+    sleep(Math.max(0, arriveAt - vnow())).then(() => safeMoverArrives(tr));
     return tr;
   };
   for (const m of plan.moves) addTransit(m.p, m.from, m.to, false);
@@ -6428,6 +6428,51 @@ function finalizeBalancePlan(plan){
     tables:S.tables.map(t => ({id:t.id, seats:t.seats.slice(),
       buttonId:t.buttonId, started:t.started}))});
   updateImbalanceClock();
+}
+/* A mover's leave/arrival runs on its own sleep timer. If it ever
+   threw, the transit would stick half-done (arrived flag set, the
+   player seated nowhere) and every wait on that move would hang
+   for good. Recover by seating the player plainly at the
+   destination and finalising the plan, so play and the clock
+   keep going whatever went wrong. */
+function safeMoverLeaves(tr){
+  try { moverLeaves(tr); }
+  catch (e){ S.lastMoveError = String(e && e.message || e); }
+}
+function safeMoverArrives(tr){
+  try { moverArrives(tr); }
+  catch (e){
+    S.lastMoveError = String(e && e.message || e);
+    try {
+      const p = tr.p, to = tr.to;
+      tr.arrived = true;
+      p.inTransit = null;
+      if (!S.tables.some(t => t.seats.includes(p.id))){
+        const seatNo = (tr.seatNo && emptySeatNos(to).includes(tr.seatNo))
+          ? tr.seatNo : (emptySeatNos(to)[0] || tr.seatNo || 1);
+        insertAtSeatNo(p, to, seatNo);
+        p.tableId = to.id;
+        p.posLabel = ""; p.posCat = ""; p.inHand = false; p.folded = false;
+        if (tr.isNewcomer){ p.pendingSeat = false; queueSeatProcedure(p, to); }
+        else if (!stackNotYetHandedOver(p)) p.lastAction = "着席";
+      }
+      finalizeBalancePlan(tr.plan);
+      renderSeats();
+    } catch (_) { /* the tick watchdog below retries overdue moves */ }
+  }
+}
+/* Watchdog from the clock tick: a mover whose arrival is long
+   overdue (its sleep timer lost to a suspended page, an exception
+   above, anything) is sat down now instead of being waited on
+   forever. The 15s grace is far beyond the 15-30s walk, so a
+   normal arrival is never pre-empted. */
+function forceOverdueTransits(){
+  const now = vnow();
+  for (const tr of activeTransits()){
+    if (now > tr.arriveAt + 15000) safeMoverArrives(tr);
+    else if (tr.from && !tr.left && now > tr.leaveAt + 15000)
+      safeMoverLeaves(tr);
+  }
 }
 function attemptBalanceTick(){
   // background-only balancing from the clock tick; anything touching
@@ -7198,7 +7243,11 @@ async function playHeroHand(){
   const seated = table.seats.map(id => S.players[id])
     .filter(p => p.alive && p.stack > 0 && !p.procedureUntil &&
       !p.seatProcedurePending && !p.inTransit);
-  if (seated.length < 2) return;
+  // Fewer than two can be dealt in (a mover still racking at this
+  // table, a check-in running): wait a beat instead of returning
+  // at once, or mainLoop would spin on microtasks and starve the
+  // very timers that resolve the wait.
+  if (seated.length < 2){ await sleep(1000); return; }
   // The level rose since the last hand at this table (mid-hand,
   // between hands, or across a break): before anything else --
   // before the collect / wash / shuffle and before blinds are
@@ -7227,7 +7276,7 @@ async function playHeroHand(){
   // waits for the button to pass (computeHandOrder). A dead SB
   // (SB/BB busted or moved away) runs BTN, BB, UTG, …
   const {order, waiting, deadSb} = computeHandOrder(table, seated);
-  if (order.length < 2) return;
+  if (order.length < 2){ S.heroHandActive = false; await sleep(1000); return; }
   table.deadSbNext = false; // consumed by this hand
   table.nextButtonId = -1;
   table.buttonId = order[0].id;
@@ -8127,6 +8176,20 @@ async function heroWaitingLoop(){
          (pendingSeatCount() === 0 || t.waitingForTen)) ||
         incomingTo(t.id).length){
       await balanceTables();
+      // balanceTables returns at once when the movers still walking
+      // here do not hold the hero (the hero has already arrived, or
+      // was seated here waiting for donors): that immediate return
+      // is right for a started table, which deals on, but here the
+      // table cannot start until everyone sits down. Yield to the
+      // event loop until the next arrival is due -- looping
+      // straight back into balanceTables spun on microtasks,
+      // starving every timer (arrivals, the level clock tick and
+      // painting alike) and froze the game mid-move with the clock
+      // stopped. The arrivals themselves fire on their own timers.
+      const incoming = incomingTo(t.id);
+      const nextArrival = incoming.length
+        ? Math.min(...incoming.map(tr => tr.arriveAt)) : vnow() + 1000;
+      await sleep(clamp(nextArrival - vnow(), 250, 5000));
       continue;
     }
     if (t.seats.length !== shownCount){
@@ -8303,6 +8366,16 @@ window.addEventListener("pageshow", () => {
   }
 });
 function tick(){
+  // The tick drives the level clock display: an exception in any
+  // subsystem it calls must not leave the clock frozen on screen.
+  // Catch, remember, and still render the clock bar.
+  try { tickInner(); }
+  catch (e){
+    S.lastTickError = String(e && e.message || e);
+    try { renderStatus(); } catch (_) {}
+  }
+}
+function tickInner(){
   if (!S.started || S.ended) return;
   const nowReal = performance.now();
   if (!TEST && document.hidden && !catchUp){
@@ -8352,6 +8425,7 @@ function tick(){
   }
   // the hero clock renders itself (renderHeroClock); before a
   // clock is called there is no countdown to show
+  forceOverdueTransits();
   updateImbalanceClock();
   attemptBalanceTick();
   renderStatus();
@@ -8568,7 +8642,23 @@ async function runFinalTablePhoto(){
 }
 
 /* ---------- main loop ---------- */
+/* An exception anywhere in the loop must not kill progression for
+   good (the clock tick is guarded separately): remember it, wait
+   a beat so a repeating fault cannot spin, and re-enter the loop.
+   State may be mid-hand, but the between-hands checks at the top
+   re-sort balancing / breaks / waiting tables before the next
+   hand is dealt, which beats a permanently frozen game. */
 async function mainLoop(){
+  while (!S.ended){
+    try { await mainLoopInner(); return; }
+    catch (e){
+      S.lastLoopError = String(e && e.message || e);
+      S.heroHandActive = false;
+      await sleep(1000);
+    }
+  }
+}
+async function mainLoopInner(){
   while (!S.ended){
     if (remaining() <= 1 && hero().alive &&
         (!regOpen() || S.totalEntries >= S.entryTarget)){ finish("優勝", 1); return; }
