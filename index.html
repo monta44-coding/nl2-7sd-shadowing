@@ -3478,8 +3478,12 @@ function renderStatus(){
   $("heroPos").textContent = h.posLabel || "-";
   $("heroAct").textContent = seatStatusText(h);
   $("hsPos").textContent = h.posLabel || "-";
-  const heroSeatNo = h.seatNo ||
-    (h.inTransit && h.inTransit.seatNo) || 0;
+  // While moving, the seat number shown is the reserved seat at
+  // the destination (the layout anchor), never the old table's
+  // seat number, which can duplicate a player already seated at
+  // the destination.
+  const heroSeatNo = (h.inTransit && h.inTransit.seatNo) ||
+    h.seatNo || 0;
   $("hsSeatNo").textContent = heroSeatNo ? "#" + heroSeatNo : "";
   $("hsButton").hidden = !isButtonPlayer(h, tableById(S.heroTableId));
   $("hsAllIn").hidden = !isAllIn(h);
@@ -5393,7 +5397,8 @@ function eligibleSeated(table){
   ensureSeatNos(table);
   return table.seats.map(id => S.players[id])
     .filter(pl => pl && pl.alive && pl.stack > 0 && !pl.procedureUntil &&
-      !pl.seatProcedurePending && !pl.inTransit)
+      !pl.seatProcedurePending && !pl.inTransit &&
+      !stackNotYetHandedOver(pl))
     .sort((a, b) => (a.seatNo || 99) - (b.seatNo || 99));
 }
 /* Where the button sits for the next hand, among the given pool
@@ -5819,7 +5824,12 @@ function planBalanceAction(){
   // Nobody moves while the dealer is checking their receipt /
   // handing over the starting stack (table-break and waiting-table
   // moves take everyone, so those plans wait the few seconds out).
-  if (plan && plan.moves.some(m => m.p.procedureUntil || m.p.seatProcedurePending)) return null;
+  // A newcomer merely queued at a not-yet-started table is the
+  // exception: no handover has begun there, so dissolving that
+  // table carries their queue to the destination instead of
+  // deadlocking the move.
+  if (plan && plan.moves.some(m => m.p.procedureUntil ||
+      (m.p.seatProcedurePending && m.from && m.from.started))) return null;
   return plan;
 }
 /* ---------- executing a move, in live order ----------
@@ -5914,7 +5924,11 @@ function startBalancePlan(plan){
       leaveAt, arriveAt, left:!from, arrived:false,
       nextBBRank: from ? bbSequence(from).indexOf(player.id) : -1};
     player.inTransit = tr;
-    if (from) player.entryLabel = ""; // an existing player moving tables
+    // An existing player moving tables is not a new entry; a
+    // newcomer dissolved out of a waiting table before their
+    // handover keeps the entry label (and blank stack) until the
+    // dealer hands the stack over at the destination.
+    if (from && !stackNotYetHandedOver(player)) player.entryLabel = "";
     player.posLabel = ""; player.posCat = "";
     player.inHand = false; player.folded = false; player.betRound = 0;
     resetVis(player);
@@ -6002,6 +6016,12 @@ function moverArrives(tr){
     p.pendingSeat = false;
     if (p.isHero){ S.heroTableId = to.id; p.lastAction = "着席"; }
     else queueSeatProcedure(p, to); // receipt/stack only between hands
+  } else if (stackNotYetHandedOver(p)){
+    // Dissolved out of a waiting table before any handover: the
+    // queue travels with them and the stack stays blank until
+    // the dealer checks them in here, between hands.
+    p.seatProcedurePending = false; p.seatProcedureQueuedAt = 0;
+    queueSeatProcedure(p, to);
   } else {
     p.entryLabel = ""; // balancing / table-break arrival, not a new entry
     p.lastAction = (to.id === S.heroTableId && S.heroHandActive) ? "次ハンドから" : "着席";
@@ -7049,11 +7069,13 @@ function addNewEntrant(){
    and while it runs the dealer does nothing else. A newcomer
    who sits down mid-hand therefore only queues (手続き待ち on
    the seat, not dealt in) and is checked in between hands;
-   several newcomers are done one at a time. The one exception
-   is a not-yet-started waiting table, where the dealer is idle
-   and checks players in as they arrive. Players already seated
-   at the start and existing players moved by balancing
-   (movement time only) are exempt. */
+   several newcomers are done one at a time. At a not-yet-started
+   new table nobody is checked in early either: newcomers who
+   arrive first wait with a blank stack, and only once everyone
+   has arrived and the table starts does the dealer hand the
+   stacks over, one player at a time, in view of the table.
+   Players already seated at the start and existing players
+   moved by balancing (movement time only) are exempt. */
 const SEAT_PROCEDURE_MS = () => rf(8000, 12000);
 function seatProcedurePendingAt(tableId){
   return S.players.filter(pl => pl.tableId === tableId &&
@@ -7066,8 +7088,11 @@ function seatProcedureQueuedAt(tableId){
 }
 /* Seat first, procedure later: queue the check-in. It starts only
    between hands at a running table (runSeatProceduresBetweenHands
-   at the hero's table, backgroundHand at the others), or at once
-   at a waiting table where no hand is running. */
+   at the hero's table, backgroundHand at the others). At a
+   not-yet-started table the queue simply waits: the handover
+   begins after the table starts, never while players are still
+   arriving, so nobody at a new table is ever seen already
+   holding a stack the dealer has not handed over in view. */
 function queueSeatProcedure(p, dest){
   if (!p.entryLabel || p.entryProcedureDone || p.procedureUntil ||
       p.seatProcedurePending){
@@ -7079,8 +7104,6 @@ function queueSeatProcedure(p, dest){
   p.seatProcedureQueuedAt = vnow();
   p.justSeated = true; // seated and visible, check-in queued
   p.lastAction = "手続き待ち";
-  if (!dest.started && !seatProcedurePendingAt(dest.id).length)
-    return startSeatProcedure(p, dest); // waiting table: dealer idle
   renderSeats();
   return {playerId:p.id, tableId:dest.id, ms:0, receiptMs:0, queued:true,
     queuedAt:Math.round(p.seatProcedureQueuedAt)};
@@ -7120,6 +7143,19 @@ function startSeatProcedure(p, dest){
       ? "次ハンドから" : "着席";
     return {playerId:p.id, tableId:dest.id, ms:0, receiptMs:0, endT:Math.round(vnow())};
   }
+  if (!dest.started){
+    // New table still gathering: no receipt check and no stack
+    // until everyone has arrived and the table starts.
+    if (!p.seatProcedurePending){
+      p.seatProcedurePending = true;
+      p.seatProcedureQueuedAt = vnow();
+    }
+    p.justSeated = true;
+    p.lastAction = "手続き待ち";
+    renderSeats();
+    return {playerId:p.id, tableId:dest.id, ms:0, receiptMs:0, queued:true,
+      queuedAt:Math.round(p.seatProcedureQueuedAt)};
+  }
   // strictly one handover at a time per table: if another
   // newcomer is being checked in here, this one queues behind
   // them (stack still blank) instead of being handed chips in
@@ -7143,7 +7179,7 @@ function startSeatProcedure(p, dest){
   p.procedureUntil = vnow() + ms;
   const until = p.procedureUntil;
   p.procedureStage = "receipt";
-  p.procedureContext = dest.started ? "between-hands" : "waiting-table";
+  p.procedureContext = "between-hands";
   p.justSeated = true; // seated and visible, check-in in progress
   p.lastAction = "レシート確認中…";
   const entry = {playerId:p.id, tableId:dest.id, heroTable:dest.id === S.heroTableId,
@@ -7171,11 +7207,12 @@ function startSeatProcedure(p, dest){
     entry.endT = Math.round(vnow());
     // the dealer moves straight to the next queued newcomer,
     // one at a time, wherever the table is between hands: a
-    // waiting table (dealer idle) or a started table with no
-    // hand running. During a hand the queue waits for the gap.
+    // started hero table with no hand running (other tables are
+    // driven by backgroundHand). During a hand the queue waits
+    // for the gap, and a not-yet-started table never begins.
     const destNow = tableById(dest.id);
-    if (destNow && (!destNow.started ||
-        (dest.id === S.heroTableId && !S.heroHandActive))){
+    if (destNow && destNow.started &&
+        dest.id === S.heroTableId && !S.heroHandActive){
       const nextQ = seatProcedureQueuedAt(dest.id)[0];
       if (nextQ) startSeatProcedure(nextQ, destNow);
     }
@@ -7205,7 +7242,10 @@ async function runSeatProceduresBetweenHands(){
     const queued = seatProcedureQueuedAt(S.heroTableId);
     if (!queued.length) break;
     const entry = startSeatProcedure(queued[0], tableById(S.heroTableId));
-    if (!entry.ms){ queued[0].seatProcedurePending = false; continue; }
+    if (!entry.ms){
+      if (entry.queued) break; // table not started yet: queue waits
+      queued[0].seatProcedurePending = false; continue;
+    }
     await sleep(entry.ms);
     processPendingSeats();
   }
@@ -7229,9 +7269,7 @@ function processPendingSeats(){
     seatedAny = true;
   }
   if (seatedAny){
-    if (heroWaitingTable() && !S.heroHandActive &&
-        !seatProcedurePendingAt(S.heroTableId).length &&
-        !seatProcedureQueuedAt(S.heroTableId).length)
+    if (heroWaitingTable() && !S.heroHandActive)
       updateHeroWaitingDisplay();
     else renderSeats();
   }
@@ -7985,39 +8023,21 @@ async function mainLoop(){
           renderHeroCards(false);
           await sleep(rf(5000, 10000)); // reception, then walk to the new seat
           if (S.ended) return;
-          // one handover at a time: if another newcomer is being
-          // checked in at this table, the hero queues behind them
-          while (!S.ended && seatProcedurePendingAt(dest.id)
-              .some(pl => pl !== h)){
-            setPhase("新しいプレイヤーの手続き中です");
-            setWaitMsg("手続き待ち",
-              "ディーラーが先に着席したプレイヤーのレシート確認とスタック渡しをしています…");
-            renderSeats();
-            await sleep(500);
-          }
+          // The hero queues for check-in like every other new
+          // entry, behind anyone already waiting: one receipt
+          // check and stack handover at a time, stack blank until
+          // it is done. At a not-yet-started table the queue
+          // waits for the table to start (heroWaitingLoop, then
+          // the main loop runs the handovers before the button
+          // decision); at a started table the queue runs now,
+          // between hands, before the next shuffle.
+          h.seatProcedurePending = false; h.seatProcedureQueuedAt = 0;
+          queueSeatProcedure(h, dest);
+          renderSeats(); renderStatus();
+          const destNow = tableById(dest.id);
+          if (destNow && destNow.started)
+            await runSeatProceduresBetweenHands();
           if (S.ended) return;
-          // receipt check + starting-stack handover at the table
-          const procMs = SEAT_PROCEDURE_MS();
-          giveStartingChips(h); // exactly 30,000 handed over
-          h.procedureUntil = vnow() + procMs; h.procedureStage = "receipt";
-          h.lastAction = "レシート確認中…";
-          S.seatProcedureTrace.push({playerId:0, tableId:dest.id, heroTable:true,
-            midHand:false, startT:Math.round(vnow()), ms:Math.round(procMs),
-            receiptMs:Math.round(procMs * 0.4), endT:null});
-          setPhase("あなた着席：レシート確認中…");
-          setWaitMsg("", "ディーラーがあなたのレシートを確認しています…");
-          renderSeats();
-          await sleep(procMs * 0.4);
-          if (S.ended) return;
-          h.procedureStage = "stack"; h.lastAction = "初期スタック受取中…";
-          setPhase("ディーラーがあなたに初期スタックを渡しています…");
-          setWaitMsg("", "ディーラーがあなたに初期スタック30,000を渡しています…");
-          renderSeats();
-          await sleep(procMs * 0.6);
-          h.procedureUntil = 0; h.procedureStage = ""; h.entryProcedureDone = true;
-          h.lastAction = h.entryLabel; // until the next hand is dealt
-          const heroEntry = S.seatProcedureTrace[S.seatProcedureTrace.length - 1];
-          if (heroEntry && heroEntry.playerId === 0) heroEntry.endT = Math.round(vnow());
           continue;
         }
       }
