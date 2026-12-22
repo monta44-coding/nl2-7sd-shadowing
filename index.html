@@ -701,7 +701,7 @@
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-22-start</p>
+    <p class="build-tag">build 2026-12-22-ante-center</p>
 
   </section>
 
@@ -1170,7 +1170,9 @@ window.addEventListener("resize", () => { fitPhaseMsg(); fitWaitBox();
    of the BB seat together with the blind and stays there while the
    dealer collects / washes / builds the deck and shuffles; only
    when the shuffle is done, just before pitching, does the dealer
-   take the ante into the centre pot. The SB/BB blinds and every
+   take the ante into the centre pot. The tournament's first hand
+   is the one exception: its ante is already sitting in the centre
+   before the countdown (prePostFirstHandBlinds). The SB/BB blinds and every
    call/raise stay in front of their seat while betting is live. Only when pre-draw action has
    closed does the dealer gather those front chips into the centre
    before the draw. At the end of the hand the dealer does not pull
@@ -1896,7 +1898,15 @@ function renderPot(){
   const box = $("potBox"), gfx = $("potGraphic");
   if (!box || !gfx) return;
   if (S.preStart){
-    gfx.innerHTML = dealerCardHTML();
+    // countdown: the first hand's BB ante is already in the centre
+    // (the blinds sit in front of their seats), so show its pile
+    // beside the ready deck instead of hiding the centre pot
+    const antePile = S.centerPot > 0
+      ? '<span class="pot-pile"><span class="pile-label">アンティ ' +
+        fmt(S.centerPot) + "</span>" +
+        chipStackHTML(S.centerPile, false, 84) + "</span>"
+      : "";
+    gfx.innerHTML = antePile + dealerCardHTML();
     box.textContent = "開始まで " + clockStr(-vnow());
     return;
   }
@@ -7039,15 +7049,16 @@ async function postBlindsAndAnte(order, sbP, bbP, sb, bb, ante, opts){
 }
 /* Tournament start, the live way: before the 10-second countdown
    even begins, the button disc is already sitting in front of
-   the BTN seat and the SB / BB blinds and the BB ante are
-   already out in front of their seats. They are not posted
-   quickly during the first shuffle -- they were out before the
-   announcement. The ante stays in front of the BB seat through
-   the countdown and the shuffle and is collected into the
-   centre only just before pitching, exactly as usual
-   (collectAnteToCenter). playHeroHand consumes this record for
-   the first hand instead of posting again; if the first hand's
-   order or amounts somehow no longer match, the chips are
+   the BTN seat and the SB / BB blinds are already out in front
+   of their seats, while the BB ante is already sitting in the
+   centre pot. They are not posted quickly during the first
+   shuffle -- they were out before the announcement. Only this
+   first hand has its ante in the centre from the start; every
+   later hand posts the ante in front of the BB seat and the
+   dealer collects it into the centre just before pitching, as
+   usual (collectAnteToCenter). playHeroHand consumes this record
+   for the first hand instead of posting again; if the first
+   hand's order or amounts somehow no longer match, the chips are
    refunded and the hand posts normally. */
 function prePostFirstHandBlinds(){
   const table = tableById(S.heroTableId);
@@ -7071,10 +7082,15 @@ function prePostFirstHandBlinds(){
     p.contrib += a; S.pot += a;
     if (dead) p.deadContrib = (p.deadContrib || 0) + a;
     else p.betRound += a;
-    p.frontChips = (p.frontChips || 0) + a;
-    pileAddInto(p.frontPile, payment.pile);
     if (kind === "ante"){
-      p.anteFront = a; p.anteFrontPile = pileCopy(payment.exactPile);
+      // first hand only: the ante sits in the centre from before
+      // the countdown, never in front of the BB seat
+      S.centerPot += a;
+      pileAddInto(S.centerPile, payment.exactPile);
+      p.anteFront = 0; p.anteFrontPile = {};
+    } else {
+      p.frontChips = (p.frontChips || 0) + a;
+      pileAddInto(p.frontPile, payment.pile);
     }
     // out before the countdown starts: no chip-in animation
     p.frontAt = vnow() - 1000;
@@ -7083,7 +7099,8 @@ function prePostFirstHandBlinds(){
     p.lastAction = label + " " + fmt(a);
     log(p.name + " " + label + " " + fmt(a));
     entries.push({playerId:p.id, amount:a, label,
-      pile:pileCopy(payment.pile), kind});
+      pile:pileCopy(kind === "ante" ? payment.exactPile : payment.pile),
+      kind});
     return a;
   };
   sbP.blindPosted = post(sbP, sb, "SB", false, "blind");
@@ -7095,10 +7112,15 @@ function prePostFirstHandBlinds(){
     frontPile:pileCopy(p.frontPile), anteFront:p.anteFront || 0,
     anteFrontPile:pileCopy(p.anteFrontPile), lastAction:p.lastAction,
     frontAt:p.frontAt, frontSeq:p.frontSeq, frontAnimFor:p.frontAnimFor}));
+  const anteEntry = entries.find(e => e.kind === "ante");
   const pre = {tableId:table.id, orderIds:order.map(p => p.id),
     btnId:order[0].id, sbId:sbP.id, bbId:bbP.id, sb, bb, ante,
     total:sbP.blindPosted + bbP.blindPosted + antePosted,
-    anteInfo:{bbP, antePosted, antePile:pileCopy(bbP.anteFrontPile)},
+    centerAnte:antePosted,
+    centerAntePile:pileCopy(anteEntry ? anteEntry.pile : {}),
+    anteInfo:{bbP, antePosted,
+      antePile:pileCopy(anteEntry ? anteEntry.pile : {}),
+      alreadyCenter:true},
     entries, snap, postedAtV:Math.round(vnow())};
   S.prePostedFirstHand = pre;
   return pre;
@@ -7124,6 +7146,10 @@ function refundPrePostedFirstHand(pre){
     p.blindPayment = null; p.pendingChange = null; p.lastAction = "";
   });
   S.pot = Math.max(0, S.pot - pre.total);
+  // the first hand's ante was sitting in the centre, not in front
+  // of the BB seat: take it back out of the centre pot too
+  S.centerPot = Math.max(0, S.centerPot - (pre.centerAnte || 0));
+  pileSubInto(S.centerPile, pre.centerAntePile || {});
   if (S.prePostedFirstHand === pre) S.prePostedFirstHand = null;
 }
 /* The shuffle (through the box cut) is done and pitching is about
@@ -7135,6 +7161,14 @@ function refundPrePostedFirstHand(pre){
 async function collectAnteToCenter(info){
   if (!info || !(info.antePosted > 0)){
     chipTracePush("blinds-ready", {ante:0});
+    return;
+  }
+  if (info.alreadyCenter){
+    // tournament's first hand: the ante has been sitting in the
+    // centre since before the countdown, so there is nothing to
+    // collect and no chip flight before pitching
+    chipTracePush("blinds-ready", {bb:info.bbP.id,
+      ante:info.antePosted, anteAt:"center"});
     return;
   }
   const bbP = info.bbP, antePosted = info.antePosted, antePile = info.antePile;
@@ -7225,10 +7259,11 @@ async function playHeroHand(){
   const bbP = deadSb ? order[1] : hu ? order[1] : order[2];
   table.lastBlindIds = {btn:order[0].id, sb:sbP ? sbP.id : null, bb:bbP.id};
   // First hand of the tournament: the button disc and the
-  // SB / BB / BB-ante were already out before the countdown
-  // (prePostFirstHandBlinds), so restore them over the per-hand
-  // reset above and do not post again during the shuffle. The
-  // ante is still collected just before pitching, as usual.
+  // SB / BB blinds were already out in front of their seats
+  // before the countdown and the BB ante was already sitting in
+  // the centre (prePostFirstHandBlinds), so restore them over
+  // the per-hand reset above and do not post again during the
+  // shuffle. There is no ante to collect before pitching.
   const pre = S.firstHandPending ? S.prePostedFirstHand : null;
   const preValid = !!(pre && pre.tableId === table.id && !deadSb &&
     pre.orderIds.length === order.length &&
@@ -7249,6 +7284,8 @@ async function playHeroHand(){
       p.frontAnimFor = s.frontAnimFor;
     });
     S.pot = pre.total;
+    S.centerPot = pre.centerAnte || 0;
+    S.centerPile = pileCopy(pre.centerAntePile);
   }
   S.prePostedFirstHand = null; // consumed or refunded: never twice
   log("―― ハンド" + S.handNo + "（Lv" + S.level + " " + fmt(sb) + "-" + fmt(bb) + "／アンティ" + fmt(ante) +
@@ -7274,8 +7311,9 @@ async function playHeroHand(){
   // start and the ante stays in front of the BB seat throughout;
   // when the box cut is done the dealer takes the ante into the
   // centre, and only then does pitching start. The tournament's
-  // first hand is the exception: button and blinds were already
-  // out before the countdown, so nothing is posted here.
+  // first hand is the exception: the button and blinds were
+  // already out and the ante already in the centre before the
+  // countdown, so nothing is posted or collected here.
   S.cardState = freshCardState(newDeck());
   const dealerPromise = (async () => {
     if (needPrep && !(await dealerDeckPrep())) return false;
@@ -7288,7 +7326,7 @@ async function playHeroHand(){
       {playerId:e.playerId, kind:e.label, amount:e.amount,
        prePosted:true, postedAtV:pre.postedAtV}));
     chipTracePush("blinds-posted", {sb:sbP ? sbP.id : null, bb:bbP.id,
-      ante:pre.anteInfo.antePosted, anteAt:"front",
+      ante:pre.anteInfo.antePosted, anteAt:"center",
       prePosted:true, postedAtV:pre.postedAtV});
     return pre.anteInfo;
   })() : (async () => {
@@ -8855,23 +8893,24 @@ function startTournament(){
     (S.tables.some(t => !t.started) ? "（新卓待機、全体10名で5/5に均して開始）" : "") +
     "。最終エントリー数" + S.fieldRange.label + "。", "sys");
   log("Lv" + S.level + "（" + fmt(sb) + "-" + fmt(bb) + "／アンティ" + fmt(ante) + "）。レジスト締切はLv" + S.struct.regClose + "終了時。", "sys");
-  // Live start: the button disc and the SB / BB / BB-ante are
-  // already out before the countdown, not posted during the
-  // first shuffle (prePostFirstHandBlinds).
+  // Live start: the button disc and the SB / BB blinds are
+  // already out in front of their seats and the BB ante is
+  // already in the centre before the countdown, not posted
+  // during the first shuffle (prePostFirstHandBlinds).
   prePostFirstHandBlinds();
   setPhase("トーナメント開始まで 10秒");
   setWaitMsg("開始まで 10秒",
-    "着席済み。ボタンとブラインドは出ています。ディーラーはデックを準備して待っています…");
+    "着席済み。ボタンとブラインドは席前に、アンティは中央に出ています。ディーラーはデックを準備して待っています…");
   renderSeats(); renderHeroCards(false);
   restartTickTimer();
   runCountdown(++S.countdownToken);
 }
 /* Start countdown: players seated, the button disc and the
-   SB / BB / BB-ante already out in front of their seats, dealer
-   waiting with the deck ready. At zero the announcement shows,
-   the Lv1 clock starts and the dealer begins shuffling (first
-   hand, in playHeroHand); the ante is collected into the centre
-   only just before pitching, as usual. */
+   SB / BB blinds already out in front of their seats and the
+   BB ante already sitting in the centre, dealer waiting with
+   the deck ready. At zero the announcement shows, the Lv1
+   clock starts and the dealer begins shuffling (first hand, in
+   playHeroHand); the ante stays in the centre throughout. */
 async function runCountdown(token){
   while (!S.ended && token === S.countdownToken && vnow() < 0){
     const sec = Math.ceil(-vnow() / 1000);
@@ -8879,7 +8918,7 @@ async function runCountdown(token){
       S.countdownSec = sec;
       setPhase("トーナメント開始まで " + sec + "秒");
       setWaitMsg("開始まで " + sec + "秒",
-        "着席済み。ボタンとブラインドは出ています。ディーラーはデックを準備して待っています…");
+        "着席済み。ボタンとブラインドは席前に、アンティは中央に出ています。ディーラーはデックを準備して待っています…");
       renderSeats();
     }
     await sleep(Math.min(200, Math.max(1, -vnow())));
@@ -9022,6 +9061,9 @@ if (TEST){
       bbId:S.prePostedFirstHand.bbId, sb:S.prePostedFirstHand.sb,
       bb:S.prePostedFirstHand.bb, ante:S.prePostedFirstHand.ante,
       total:S.prePostedFirstHand.total,
+      centerAnte:S.prePostedFirstHand.centerAnte || 0,
+      centerAntePile:pileCopy(S.prePostedFirstHand.centerAntePile),
+      anteAt:"center",
       postedAtV:S.prePostedFirstHand.postedAtV} : null,
     pot:S.pot, centerPot:S.centerPot,
     shuffleActive:S.shuffleActive, shuffleStep:S.shuffleStep,
