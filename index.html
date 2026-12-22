@@ -95,6 +95,8 @@
   .start-btn{display:block;width:100%;margin:14px 0 6px;padding:15px;border:none;border-radius:14px;
     background:var(--felt);color:#f4f1e8;font-size:20px;font-weight:700;letter-spacing:.08em;box-shadow:var(--shadow)}
   .start-btn:active{transform:translateY(1px)}
+  /* tiny build stamp: tells a cached copy from the current one */
+  .build-tag{text-align:right;font-size:10px;color:var(--muted);opacity:.65;margin:2px 2px 0}
   @media (max-width:620px){
     main{padding:calc(6px + env(safe-area-inset-top,0px)) 12px 10px}
     .start-hero{padding:13px 10px 12px;margin-bottom:8px;border-radius:15px}
@@ -404,25 +406,23 @@
      felt itself (#btnDisc, a direct child of the table box), never
      inside a seat card. Seat cards are rebuilt on every render, so
      a disc inside one is destroyed and recreated at the next seat
-     -- it teleports. As a persistent element positioned by
-     left/top it survives re-renders. The slide itself is NOT a
-     CSS transition: on the user's iPhone the left/top transition
-     never fired (the disc teleported seat to seat even though it
-     slid in desktop Chromium) -- a transition is at the mercy of
-     same-frame style coalescing and display toggles in WebKit.
-     updateButtonDisc instead drives the move with the Web
-     Animations API (element.animate on transform), the same
-     mechanism flyGraphic uses for chips/cards, which does run on
-     the device. It rests on the inner lower corner of the BTN
-     seat (the hero seat's right edge), clear of the bet badge,
-     the bet pile and the card backs; updateButtonDisc computes
-     that resting point. */
+     -- it teleports. The slide is driven frame by frame from JS
+     (requestAnimationFrame in updateButtonDisc): neither a CSS
+     transition nor element.animate moved it on the user's iPhone
+     (both teleported seat to seat while sliding in desktop
+     Chromium), so no declarative animation is trusted with it.
+     The disc is centred on its point by negative margins, and JS
+     writes a plain px translate3d every frame -- no calc(), no
+     percentages in the animated value. It rests on the inner
+     lower corner of the BTN seat (the hero seat's right edge),
+     clear of the bet badge, the bet pile and the card backs;
+     updateButtonDisc computes that resting point. */
   .dealer-button{position:absolute;width:21px;height:21px;border-radius:50%;
     background:radial-gradient(circle at 35% 30%,#fffdf4,#e8e2cf 70%,#cfc6a8);
     border:1.5px solid #a89a72;color:#4a3f22;font-size:7px;font-weight:900;
     letter-spacing:.02em;display:flex;align-items:center;justify-content:center;
     z-index:7;box-shadow:0 2px 5px rgba(0,0,0,.45);pointer-events:none}
-  #btnDisc{left:0;top:0;transform:translate(-50%,-50%);
+  #btnDisc{left:0;top:0;margin:-10.5px 0 0 -10.5px;
     will-change:transform}
   /* the physical all-in marker: the triangular marker used live,
      standing on the outer lower edge of the seat, opposite the
@@ -701,6 +701,7 @@
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
+    <p class="build-tag">build 2026-12-22-btn</p>
 
   </section>
 
@@ -733,9 +734,9 @@
         <div class="bet ante-bet num" id="hsAnte" hidden></div>
         <div class="allin-marker" id="hsAllIn" hidden aria-hidden="true">ALL-IN</div>
       </div>
-      <!-- the one persistent dealer-button disc: renderSeats only
-           moves it (updateButtonDisc, WAAPI slide), never rebuilds
-           it, so it glides seat to seat instead of teleporting -->
+      <!-- the dealer-button disc: an overlay on the felt, moved
+           frame by frame by updateButtonDisc (rAF); if a re-render
+           ever destroys it, JS recreates it at its current point -->
       <div class="dealer-button" id="btnDisc" hidden aria-hidden="true">BTN</div>
     </div>
     <div id="preActionBar" aria-label="事前選択">
@@ -1159,8 +1160,10 @@ function setPhase(msg){ S.phase = msg;
   renderPot(); }
 window.addEventListener("resize", () => { fitPhaseMsg(); fitWaitBox();
   // seat cards move with the table box; the button disc is in px,
-  // so re-seat it on its owner without sliding
-  if (S.started && !catchUp) updateButtonDisc(tableById(S.heroTableId), true);
+  // so re-seat it on its owner. No snap: a resize mid-slide (the
+  // phone browser chrome collapsing fires these) only retargets
+  // the running slide instead of cancelling it into a teleport.
+  if (S.started && !catchUp) updateButtonDisc(tableById(S.heroTableId));
 });
 /* ---------- felt graphics: chip stacks, card backs, dealer moves ----------
    Chip location follows live play. The BB ante is posted in front
@@ -3652,51 +3655,91 @@ function buttonOwnerPlayer(table){
     return seated.find(p => p.id === table.buttonId) || null;
   return null;
 }
-/* The disc is one persistent element on the felt; renderSeats
-   rebuilds every seat card around it and then calls this to move
-   it. A normal between-hands move (same table, new owner -- set
-   at the end of playHeroHand, after the award and card
-   collection, while the table is on screen and before the next
-   shuffle) slides across the felt. The slide is driven
-   explicitly with the Web Animations API, not a CSS transition:
-   the transition version slid in desktop Chromium but teleported
-   on the user's iPhone, because a CSS transition can be silently
-   dropped when the position change is coalesced into the same
-   frame as the seat-card rebuild / a display toggle in WebKit.
-   element.animate with explicit keyframes -- the mechanism
-   flyGraphic already uses for chips and cards on the device --
-   always runs: left/top are set to the target resting point at
-   once, and the transform animates from the measured current
-   centre (mid-slide included) to translate(-50%,-50%), with
-   fill:"both" so the first keyframe applies before the first
-   paint and the disc never flashes at the target. Re-renders
-   during the slide only nudge the resting point a few px and
-   never touch the running animation, so it cannot be cancelled
-   into a jump. A new table, the button-decision reveal, a
-   resize and the post-absence catch-up snap instead. The slide
-   is the live-dealer motion the player asked to see, so it is
-   not suppressed by prefers-reduced-motion (that gate alone
-   would teleport the disc on a phone with Reduce Motion on). */
-const BTN_SLIDE_MS = 900;
-let btnDiscState = {tableId:null, ownerId:null, x:null, y:null};
-let btnSlideAnim = null;
+/* The disc is an overlay element on the felt; renderSeats rebuilds
+   every seat card around it and then calls this to move it. A
+   normal between-hands move (same table, new owner -- set at the
+   end of playHeroHand, after the award and card collection, while
+   the table is on screen and before the next shuffle) slides
+   across the felt.
+
+   The slide is driven by hand with requestAnimationFrame, writing
+   a plain px translate3d every frame. Two declarative versions
+   teleported on the user's iPhone while sliding in desktop
+   Chromium -- first a CSS left/top transition, then
+   element.animate on transform with calc(-50% + Npx) keyframes --
+   so neither is trusted here. All animation state (current drawn
+   point, slide from/to/start) lives in JS, not in the element:
+   re-renders during the slide only retarget its destination, a
+   resize does the same, and if the element is ever destroyed by a
+   re-render it is recreated at the point the slide has reached
+   and the glide continues. The first frame is placed at the old
+   seat synchronously, so the disc never flashes at the target.
+   A new table, the button-decision reveal and the post-absence
+   catch-up snap instead. The slide is the live-dealer motion the
+   player asked to see, so it is not suppressed by
+   prefers-reduced-motion (that gate alone would teleport the
+   disc on a phone with Reduce Motion on). */
+const BTN_SLIDE_MS = 950;
+let btnDiscState = {tableId:null, ownerId:null, x:null, y:null}; // resting target
+let btnVisual = null; // {x, y}: where the disc is drawn right now
+let btnSlide = null; // {fromX, fromY, toX, toY, start, dur}
+let btnRaf = 0;
 let btnDiscSnapNext = false; // set by endCatchUp: no slide on return
-function cancelBtnSlide(){
-  if (btnSlideAnim){
-    try { btnSlideAnim.cancel(); } catch (e) { /* already gone */ }
-    btnSlideAnim = null;
+function ensureBtnDisc(){
+  let disc = $("btnDisc");
+  if (!disc || !disc.isConnected){
+    disc = document.createElement("div");
+    disc.className = "dealer-button";
+    disc.id = "btnDisc";
+    disc.setAttribute("aria-hidden", "true");
+    disc.textContent = "BTN";
+    const box = $("tableBox");
+    if (box) box.appendChild(disc);
+  }
+  return disc;
+}
+function placeBtnDisc(x, y){
+  const disc = ensureBtnDisc();
+  btnVisual = {x, y};
+  disc.hidden = false;
+  disc.style.transform =
+    "translate3d(" + x + "px," + y + "px,0)";
+  if (btnDiscState.ownerId !== null){
+    disc.dataset.ownerId = btnDiscState.ownerId;
+    disc.dataset.tableId = btnDiscState.tableId;
   }
 }
+function stopBtnSlide(){
+  btnSlide = null;
+  if (btnRaf){ cancelAnimationFrame(btnRaf); btnRaf = 0; }
+}
+function btnSlideFrame(now){
+  btnRaf = 0;
+  const s = btnSlide;
+  if (!s) return;
+  const t = Math.min(1, Math.max(0, (now - s.start) / s.dur));
+  const e = t < .5 ? 4 * t * t * t
+    : 1 - Math.pow(-2 * t + 2, 3) / 2; // easeInOutCubic: にゅるっと
+  placeBtnDisc(s.fromX + (s.toX - s.fromX) * e,
+               s.fromY + (s.toY - s.fromY) * e);
+  if (t >= 1){ btnSlide = null; placeBtnDisc(s.toX, s.toY); return; }
+  btnRaf = requestAnimationFrame(btnSlideFrame);
+}
+function startBtnSlide(fromX, fromY, toX, toY){
+  btnSlide = {fromX, fromY, toX, toY, start:performance.now(),
+    dur:Math.max(30, BTN_SLIDE_MS / curSpeed)};
+  placeBtnDisc(fromX, fromY); // old seat first, before any paint
+  if (!btnRaf) btnRaf = requestAnimationFrame(btnSlideFrame);
+}
 function updateButtonDisc(table, snap){
-  const disc = $("btnDisc");
-  if (!disc) return;
+  const disc = ensureBtnDisc();
   if (btnDiscSnapNext){ snap = true; btnDiscSnapNext = false; }
   const owner = buttonOwnerPlayer(table);
   const seatEl = !owner ? null : owner.isHero ? $("heroSeat")
     : document.querySelector(
         '#seats .seat[data-player-id="' + owner.id + '"]');
   if (!owner || !seatEl){
-    cancelBtnSlide();
+    stopBtnSlide();
     disc.hidden = true;
     // Forget the resting place when the table changes or a button
     // decision is pending, so the disc appears at the new table
@@ -3704,9 +3747,11 @@ function updateButtonDisc(table, snap){
     // the same table (the button player busted and stood up)
     // keep it: the dealer still slides the disc from that seat.
     if (!table || btnDiscState.tableId !== table.id ||
-        (table.buttonDecisionPending && !table.buttonRevealed))
+        (table.buttonDecisionPending && !table.buttonRevealed)){
       btnDiscState = {tableId:table ? table.id : null,
         ownerId:null, x:null, y:null};
+      btnVisual = null;
+    }
     return;
   }
   const tr = $("tableBox").getBoundingClientRect();
@@ -3727,57 +3772,36 @@ function updateButtonDisc(table, snap){
   const sameOwner = sameTable && btnDiscState.ownerId === owner.id;
   const targetShift = btnDiscState.x === null ? Infinity
     : Math.hypot(x - btnDiscState.x, y - btnDiscState.y);
-  if (!disc.hidden && sameOwner && targetShift < 6){
-    // a re-render during (or after) the slide whose seat card
-    // changed height by a few px: nudge the resting point only.
-    // The running animation is left alone, so the disc keeps
-    // gliding instead of jumping the remaining distance.
-    disc.style.left = x + "px";
-    disc.style.top = y + "px";
+  if (!snap && sameOwner && btnSlide){
+    // a re-render or resize mid-slide: the seat card may have
+    // changed height or the felt may have moved, so retarget the
+    // destination only -- the glide itself is never cancelled,
+    // restarted or jumped by a re-render
+    btnSlide.toX = x;
+    btnSlide.toY = y;
     btnDiscState.x = x;
     btnDiscState.y = y;
     return;
   }
-  // Where the disc visually is right now, mid-slide included --
-  // measured before anything moves, so a second button move (or
-  // a big layout shift) continues from the disc's real position
-  // instead of its previous resting point. If it was hidden on
-  // the same table, it slides in from the remembered seat.
-  let fromX = null, fromY = null;
-  if (!snap && sameTable && btnDiscState.x !== null){
-    if (!disc.hidden){
-      const dr = disc.getBoundingClientRect();
-      fromX = dr.left + dr.width / 2 - tr.left;
-      fromY = dr.top + dr.height / 2 - tr.top;
-    } else {
-      fromX = btnDiscState.x;
-      fromY = btnDiscState.y;
-    }
+  if (!snap && sameOwner && targetShift < 6 && btnVisual){
+    // resting re-render whose seat card changed height by a few
+    // px: nudge the disc to the corrected resting point
+    btnDiscState.x = x;
+    btnDiscState.y = y;
+    placeBtnDisc(x, y);
+    return;
   }
-  const dist = fromX === null ? 0
-    : Math.hypot(x - fromX, y - fromY);
-  disc.style.left = x + "px";
-  disc.style.top = y + "px";
-  disc.hidden = false;
-  cancelBtnSlide();
-  if (dist > 4 && disc.animate){
-    const dx = fromX - x, dy = fromY - y;
-    const anim = disc.animate([
-      {transform:"translate(calc(-50% + " + dx + "px),calc(-50% + " +
-        dy + "px))"},
-      {transform:"translate(-50%,-50%)"}
-    ], {duration:Math.max(30, BTN_SLIDE_MS / curSpeed),
-        easing:"cubic-bezier(.45,.05,.25,1)", fill:"both"});
-    btnSlideAnim = anim;
-    anim.onfinish = () => {
-      // final keyframe equals the CSS transform, so cancelling
-      // the finished animation cannot move the disc
-      if (btnSlideAnim === anim){ btnSlideAnim = null; anim.cancel(); }
-    };
-  }
+  // Where the disc visually is right now, mid-slide included, so
+  // a second button move continues from its real position. If it
+  // was hidden on the same table, it slides in from the
+  // remembered seat.
+  const from = (!snap && sameTable && btnVisual) ? btnVisual
+    : (!snap && sameTable && btnDiscState.x !== null)
+      ? {x:btnDiscState.x, y:btnDiscState.y} : null;
   btnDiscState = {tableId:table.id, ownerId:owner.id, x, y};
-  disc.dataset.ownerId = owner.id;
-  disc.dataset.tableId = table.id;
+  if (from && Math.hypot(x - from.x, y - from.y) > 4)
+    startBtnSlide(from.x, from.y, x, y);
+  else { stopBtnSlide(); placeBtnDisc(x, y); }
 }
 const allInMarkerHTML = slot =>
   '<div class="allin-marker ' +
