@@ -3349,7 +3349,7 @@ function breakInMs(){
    the safety net so an impossible combination (e.g. 新規エントリー
    with a stack that is no longer the 30,000 starting stack) can
    never reach the screen. */
-const SEAT_STATUS_RE = /^(新規エントリー|リエントリー|着席|次ハンドから|新卓開始待ち|手続き待ち|レシート確認中…|初期スタック受取中…|移動中|ボタン待ち)$|へ移動します$/;
+const SEAT_STATUS_RE = /^(新規エントリー|リエントリー|着席|次ハンドから|新卓開始待ち|手続き待ち|レシート確認中…|初期スタック受取中…|移動中|1回休み)$|へ移動します$/;
 function clearSeatStatus(pl){
   pl.entryLabel = "";
   if (SEAT_STATUS_RE.test(pl.lastAction || "")) pl.lastAction = "";
@@ -3370,7 +3370,7 @@ function seatStatusText(pl){
   if (st === "新規エントリー" || st === "リエントリー")
     return (pl.entryLabel === st && pl.stack === START_STACK && !pl.inTransit) ? st : "";
   if (st === "手続き待ち") return pl.seatProcedurePending ? st : "";
-  if (st === "ボタン待ち") return pl.buttonWait ? st : "";
+  if (st === "1回休み") return pl.buttonWait ? st : "";
   if (st === "レシート確認中…" || st === "初期スタック受取中…")
     return (pl.procedureUntil && pl.entryLabel)
       ? (st === "初期スタック受取中…" ? "スタック受取中…" : st) : "";
@@ -4109,7 +4109,7 @@ function fitWaitBox(wb){
 function setWaitMsg(big, small){
   if (catchUp) return;
   if (S.heroButtonWaitHand){
-    big = "ボタン待ち";
+    big = "1回休み";
     small = "BTNとSBの間に入ったため、このハンドは配られません。ボタンが過ぎた次のハンドから参加します";
   }
   const box = $("actions"); box.innerHTML = "";
@@ -6730,7 +6730,7 @@ async function playHeroHand(){
   S.handOrder = order;
   waiting.forEach(pl => { pl.buttonWait = true; pl.inHand = false;
     pl.folded = false; pl.posLabel = ""; pl.posCat = "";
-    pl.lastAction = "ボタン待ち"; pl.cards = []; pl.drawCount = null;
+    pl.lastAction = "1回休み"; pl.cards = []; pl.drawCount = null;
     resetVis(pl); });
   S.heroButtonWaitHand = waiting.some(pl => pl.isHero);
   const labels = posLabels(order.length, deadSb);
@@ -7322,7 +7322,7 @@ function backgroundHand(table){
     pl.posCat = posCatOf(labels[i]); pl.inHand = true; pl.folded = false;
     pl.firstHandPending = false; pl.buttonWait = false; });
   waiting.forEach(pl => { pl.buttonWait = true; pl.inHand = false;
-    pl.posLabel = ""; pl.posCat = ""; pl.lastAction = "ボタン待ち"; });
+    pl.posLabel = ""; pl.posCat = ""; pl.lastAction = "1回休み"; });
   const sbP = deadSb ? null : seated.length === 2 ? seated[0] : seated[1];
   const bbP = deadSb ? seated[1] : seated.length === 2 ? seated[1] : seated[2];
   table.lastBlindIds = {btn:seated[0].id, sb:sbP ? sbP.id : null, bb:bbP.id};
