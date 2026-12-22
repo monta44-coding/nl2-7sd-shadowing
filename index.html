@@ -400,16 +400,28 @@
     box-shadow:none;color:#b9c4b2;text-align:center;padding:7px 5px 8px}
   .seat.empty-seat .seat-no{color:#cdbd8d;font-size:10px;margin-right:3px}
   .seat.empty-seat .empty-label{font-size:10px;font-weight:700;letter-spacing:.14em}
-  /* the physical dealer button: a white disc on the inner lower
-     corner of the BTN seat, clear of the bet badge, the bet pile
-     in front of the seat and the card backs */
-  .dealer-button{position:absolute;bottom:-7px;width:21px;height:21px;border-radius:50%;
+  /* the physical dealer button: one white disc that lives on the
+     felt itself (#btnDisc, a direct child of the table box), never
+     inside a seat card. Seat cards are rebuilt on every render, so
+     a disc inside one is destroyed and recreated at the next seat
+     -- it teleports. As a persistent element positioned by
+     left/top it survives re-renders, and the transition below is
+     what slides it across the felt from seat to seat when the
+     dealer moves the button between hands. It rests on the inner
+     lower corner of the BTN seat (the hero seat's right edge),
+     clear of the bet badge, the bet pile and the card backs;
+     updateButtonDisc computes that resting point. */
+  .dealer-button{position:absolute;width:21px;height:21px;border-radius:50%;
     background:radial-gradient(circle at 35% 30%,#fffdf4,#e8e2cf 70%,#cfc6a8);
     border:1.5px solid #a89a72;color:#4a3f22;font-size:7px;font-weight:900;
     letter-spacing:.02em;display:flex;align-items:center;justify-content:center;
-    z-index:4;box-shadow:0 2px 5px rgba(0,0,0,.45);pointer-events:none}
-  .dealer-button.inner-right{right:-10px}
-  .dealer-button.inner-left{left:-10px}
+    z-index:7;box-shadow:0 2px 5px rgba(0,0,0,.45);pointer-events:none}
+  #btnDisc{left:0;top:0;transform:translate(-50%,-50%);
+    transition:left .7s cubic-bezier(.25,.8,.3,1),
+      top .7s cubic-bezier(.25,.8,.3,1);
+    will-change:left,top}
+  #btnDisc.no-slide{transition:none}
+  @media (prefers-reduced-motion:reduce){#btnDisc{transition:none}}
   /* the physical all-in marker: the triangular marker used live,
      standing on the outer lower edge of the seat, opposite the
      dealer button corner. A red triangle with the words along
@@ -473,9 +485,10 @@
   #heroSeat .bet{top:-10px;left:10px}
   #heroSeat .bet.ante-bet{left:auto;right:10px;top:-10px}
   #hsSeatNo{color:#cdbd8d;font-size:10px;font-weight:800;margin-left:6px;vertical-align:2px}
-  /* hero markers sit on the side edges of the hero seat, clear of
-     the bet/ante badges above it and the bet pile in front */
-  #heroSeat .dealer-button{bottom:auto;top:50%;right:-12px;transform:translateY(-50%)}
+  /* the hero's all-in marker sits on the left edge of the hero
+     seat, clear of the bet/ante badges above it and the bet pile
+     in front; the dealer button disc rests on the right edge
+     (positioned by updateButtonDisc, like every other seat) */
   #heroSeat .allin-marker{bottom:auto;top:50%;left:-27px;transform:translateY(-50%)}
 
   /* hero cards bar */
@@ -716,9 +729,12 @@
         <div class="act" id="hsAct"></div>
         <div class="bet num" id="hsBet" hidden></div>
         <div class="bet ante-bet num" id="hsAnte" hidden></div>
-        <div class="dealer-button" id="hsButton" hidden aria-hidden="true">BTN</div>
         <div class="allin-marker" id="hsAllIn" hidden aria-hidden="true">ALL-IN</div>
       </div>
+      <!-- the one persistent dealer-button disc: renderSeats only
+           moves it (updateButtonDisc), never rebuilds it, so its
+           left/top transition can slide it seat to seat -->
+      <div class="dealer-button" id="btnDisc" hidden aria-hidden="true">BTN</div>
     </div>
     <div id="preActionBar" aria-label="事前選択">
       <span class="pre-label">事前選択</span>
@@ -1139,7 +1155,11 @@ function setPhase(msg){ S.phase = msg;
   el.classList.toggle("announce", msg.indexOf("Dealer, Shuffle Up and Deal!") === 0);
   fitPhaseMsg();
   renderPot(); }
-window.addEventListener("resize", () => { fitPhaseMsg(); fitWaitBox(); });
+window.addEventListener("resize", () => { fitPhaseMsg(); fitWaitBox();
+  // seat cards move with the table box; the button disc is in px,
+  // so re-seat it on its owner without sliding
+  if (S.started && !catchUp) updateButtonDisc(tableById(S.heroTableId), true);
+});
 /* ---------- felt graphics: chip stacks, card backs, dealer moves ----------
    Chip location follows live play. The BB ante is posted in front
    of the BB seat together with the blind and stays there while the
@@ -3581,7 +3601,6 @@ function renderStatus(){
   const heroSeatNo = (h.inTransit && h.inTransit.seatNo) ||
     h.seatNo || 0;
   $("hsSeatNo").textContent = heroSeatNo ? "#" + heroSeatNo : "";
-  $("hsButton").hidden = !isButtonPlayer(h, tableById(S.heroTableId));
   $("hsAllIn").hidden = !isAllIn(h);
   $("hsStack").innerHTML = stackNotYetHandedOver(h) ? ""
     : isAllIn(h) ? '0<span class="allin-pill">ALL-IN</span>'
@@ -3600,7 +3619,7 @@ function renderStatus(){
   updateAwayUI();
 }
 /* SB/BB text markers; the button itself is the physical dealer
-   button disc on the seat (dealerButtonHTML), not a text badge */
+   button disc on the felt (#btnDisc), not a text badge */
 function markerHTML(label){
   if (label === "BTN") return "";
   if (label === "BTN/SB") return ' <span class="marker blind">SB</span>';
@@ -3608,20 +3627,127 @@ function markerHTML(label){
   if (label === "BB") return ' <span class="marker blind">BB</span>';
   return null; // plain position text (UTG / HJ / CO …)
 }
-const isButtonPlayer = (p, table) => {
-  // At a new table the disc must not appear before the dealer has
-  // decided and announced the button: startTable already knows
-  // who it will be, but the graphic only shows after the
-  // 「ボタン決定」message (runButtonDecisionIfNeeded reveals it).
-  if (table && table.buttonDecisionPending && !table.buttonRevealed)
-    return false;
-  return p.posLabel === "BTN" || p.posLabel === "BTN/SB" ||
-    (!!table && table.nextButtonId === p.id);
-};
-const dealerButtonHTML = slot =>
-  '<div class="dealer-button ' +
-  (slot && slot[0] < 50 ? "inner-right" : "inner-left") +
-  '" aria-hidden="true">BTN</div>';
+/* Who the button disc sits in front of at the hero's table.
+   Between hands the finished hand's position labels are cleared
+   (collectHands) before the dealer moves the button, so the disc
+   must not vanish with the labels: it stays in front of the
+   previous button player (table.buttonId) until the move sets
+   nextButtonId, and only then does it travel to the next seat.
+   At a new table the disc must not appear before the dealer has
+   decided and announced the button: startTable already knows
+   who it will be, but the graphic only shows after the
+   「ボタン決定」message (runButtonDecisionIfNeeded reveals it). */
+function buttonOwnerPlayer(table){
+  if (!table) return null;
+  if (table.buttonDecisionPending && !table.buttonRevealed) return null;
+  const seated = table.seats.map(id => S.players[id]).filter(Boolean);
+  if (table.nextButtonId >= 0)
+    return seated.find(p => p.id === table.nextButtonId) || null;
+  const labelled = seated.find(p =>
+    p.posLabel === "BTN" || p.posLabel === "BTN/SB");
+  if (labelled) return labelled;
+  if (table.buttonId >= 0)
+    return seated.find(p => p.id === table.buttonId) || null;
+  return null;
+}
+/* The disc is one persistent element on the felt; renderSeats
+   rebuilds every seat card around it and then calls this to move
+   it. A normal between-hands move (same table, new owner) slides
+   via the #btnDisc left/top transition and passes through every
+   intermediate point. Re-renders during the slide must not touch
+   left/top when the target is unchanged, or the transition is
+   cancelled and the disc jumps the rest of the way -- that, plus
+   the disc being rebuilt inside the seat card, is what made it
+   teleport before. A new table, the button decision reveal, a
+   resize and reduced-motion all snap instead. */
+const BTN_SLIDE_MS = 700;
+let btnDiscState = {tableId:null, ownerId:null, x:null, y:null,
+  slideUntil:0};
+function updateButtonDisc(table, snap){
+  const disc = $("btnDisc");
+  if (!disc) return;
+  const owner = buttonOwnerPlayer(table);
+  const seatEl = !owner ? null : owner.isHero ? $("heroSeat")
+    : document.querySelector(
+        '#seats .seat[data-player-id="' + owner.id + '"]');
+  if (!owner || !seatEl){
+    disc.hidden = true;
+    // Forget the resting place when the table changes or a button
+    // decision is pending, so the disc appears at the new table
+    // instead of sliding in from the old one's coordinates. On
+    // the same table (the button player busted and stood up)
+    // keep it: the dealer still slides the disc from that seat.
+    if (!table || btnDiscState.tableId !== table.id ||
+        (table.buttonDecisionPending && !table.buttonRevealed))
+      btnDiscState = {tableId:table ? table.id : null,
+        ownerId:null, x:null, y:null, slideUntil:0};
+    return;
+  }
+  const tr = $("tableBox").getBoundingClientRect();
+  const r = seatEl.getBoundingClientRect();
+  // resting point: the inner lower corner of the seat card, the
+  // hero seat's right edge -- where the disc sat when it was
+  // drawn inside the card (right:-10/bottom:-7, hero right:-12)
+  let x, y;
+  if (owner.isHero){
+    x = r.right - tr.left + 1.5;
+    y = r.top - tr.top + r.height / 2;
+  } else {
+    const slotX = parseFloat(seatEl.style.left) || 50;
+    x = (slotX < 50 ? r.right - 0.5 : r.left + 0.5) - tr.left;
+    y = r.bottom - tr.top - 3.5;
+  }
+  const now = performance.now();
+  const sameSpot = btnDiscState.tableId === table.id &&
+    btnDiscState.ownerId === owner.id &&
+    btnDiscState.x !== null &&
+    Math.abs(x - btnDiscState.x) < 0.5 &&
+    Math.abs(y - btnDiscState.y) < 0.5;
+  if (!disc.hidden && sameSpot) return; // slide (if any) runs on
+  const reduced = window.matchMedia(
+    "(prefers-reduced-motion: reduce)").matches;
+  const dist = btnDiscState.x === null ? 0 : Math.hypot(
+    x - btnDiscState.x, y - btnDiscState.y);
+  const slide = !snap && !reduced &&
+    btnDiscState.tableId === table.id &&
+    btnDiscState.x !== null &&
+    btnDiscState.ownerId !== owner.id && dist > 4;
+  // a re-render mid-slide whose seat card changed height shifts
+  // the target a few px: retarget with the transition still on,
+  // never snap, or the disc jumps the remaining distance
+  const retarget = !snap && !reduced && !disc.hidden &&
+    btnDiscState.tableId === table.id &&
+    btnDiscState.ownerId === owner.id && now < btnDiscState.slideUntil;
+  if (slide && disc.hidden){
+    // reappear at the remembered seat first, then slide from it
+    disc.classList.add("no-slide");
+    disc.style.left = btnDiscState.x + "px";
+    disc.style.top = btnDiscState.y + "px";
+    disc.hidden = false;
+    void disc.offsetWidth; // flush, so the move below transitions
+  }
+  if (slide || retarget){
+    disc.classList.remove("no-slide");
+    disc.hidden = false;
+    disc.style.left = x + "px";
+    disc.style.top = y + "px";
+    btnDiscState.slideUntil = now + BTN_SLIDE_MS;
+  } else {
+    disc.classList.add("no-slide");
+    disc.style.left = x + "px";
+    disc.style.top = y + "px";
+    disc.hidden = false;
+    void disc.offsetWidth; // flush before re-enabling the slide
+    disc.classList.remove("no-slide");
+    btnDiscState.slideUntil = 0;
+  }
+  btnDiscState.tableId = table.id;
+  btnDiscState.ownerId = owner.id;
+  btnDiscState.x = x;
+  btnDiscState.y = y;
+  disc.dataset.ownerId = owner.id;
+  disc.dataset.tableId = table.id;
+}
 const allInMarkerHTML = slot =>
   '<div class="allin-marker ' +
   (slot && slot[0] < 50 ? "outer-left" : "outer-right") +
@@ -3685,15 +3811,6 @@ function clampBetBadges(){
 }
 function renderSeats(){
   if (catchUp) return; // replaying an absence: state only, no DOM churn
-  // remember where the dealer button disc sits now, so when it
-  // moves to the next seat it can slide across the felt instead
-  // of vanishing here and popping up there
-  const prevBtnEl = document.querySelector(
-    '#seats .dealer-button, #hsButton:not([hidden])');
-  const prevBtnRect = prevBtnEl ? prevBtnEl.getBoundingClientRect() : null;
-  const prevBtnOwner = prevBtnEl
-    ? (prevBtnEl.id === "hsButton" ? 0
-      : +(prevBtnEl.closest(".seat") || {}).dataset?.playerId) : null;
   const table = tableById(S.heroTableId);
   const box = $("seats"); box.innerHTML = "";
   const betLayer = $("betLayer"); if (betLayer) betLayer.innerHTML = "";
@@ -3770,10 +3887,9 @@ function renderSeats(){
         if ((p.anteFront || 0) > 0)
           html += '<div class="bet ante-bet num">' + fmt(p.anteFront) + "</div>";
       }
-      // physical markers on the seat: the dealer button disc on
-      // the inner lower corner, the all-in plaque on the outer
-      // lower edge, neither covering badges, backs or bet piles
-      if (isButtonPlayer(p, table)) html += dealerButtonHTML(slot);
+      // the all-in plaque on the outer lower edge of the seat,
+      // clear of badges, backs and bet piles; the dealer button
+      // disc is not part of the seat card (see #btnDisc)
       if (isAllIn(p)) html += allInMarkerHTML(slot);
       div.innerHTML = html;
       box.appendChild(div);
@@ -3869,26 +3985,10 @@ function renderSeats(){
     hsWin.textContent = "WINNER" + (h.winAmt > 0 ? " +" + fmt(h.winAmt) : "");
   } else if (hsWin) hsWin.remove();
   renderStatus(); renderPot(); clampBetBadges(); updatePreActionUI();
-  // slide the button disc from its previous seat to the new one
-  const btnEl = document.querySelector(
-    '#seats .dealer-button, #hsButton:not([hidden])');
-  if (btnEl && prevBtnRect && btnEl.animate &&
-      !window.matchMedia("(prefers-reduced-motion: reduce)").matches){
-    const owner = btnEl.id === "hsButton" ? 0
-      : +(btnEl.closest(".seat") || {}).dataset?.playerId;
-    const r = btnEl.getBoundingClientRect();
-    const dx = (prevBtnRect.left + prevBtnRect.width / 2) -
-      (r.left + r.width / 2);
-    const dy = (prevBtnRect.top + prevBtnRect.height / 2) -
-      (r.top + r.height / 2);
-    if (owner !== prevBtnOwner && (Math.abs(dx) > 4 || Math.abs(dy) > 4)){
-      const base = btnEl.id === "hsButton" ? "translateY(-50%) " : "";
-      btnEl.animate([
-        {transform: base + "translate(" + dx + "px," + dy + "px)"},
-        {transform: base + "translate(0,0)"}
-      ], {duration:520, easing:"cubic-bezier(.3,.7,.3,1)"});
-    }
-  }
+  // move the persistent button disc to its owner's seat; on a
+  // between-hands button move this starts the slide across the
+  // felt, and the re-renders that follow it leave it running
+  updateButtonDisc(table);
 }
 /* ---------- 離席 (temporary sit-out) ----------
    Distinct from シートアウト (abandon the stack and finish):
