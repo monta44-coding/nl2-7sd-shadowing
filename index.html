@@ -265,15 +265,17 @@
   .chipcol .chip:nth-child(3){z-index:3}
   .chipcol .chip:nth-child(4){z-index:2}
   .chipcol .chip:nth-child(5){z-index:1}
-  /* JOPT colours: 100 black / 500 purple / 1,000 blue / 5,000 yellow.
-     Those four are the only denominations in play: no green 10,000
-     or orange 25,000 chip ever appears, however large a stack or
-     pot grows -- it is simply more yellow chips. Light chips take
-     dark edge spots so their bands stay countable too. */
+  /* JOPT colours: 100 black / 500 purple / 1,000 blue / 5,000 yellow /
+     25,000 red. The red chip is not in play from the start: it enters
+     only through the announced big-chip colour-up once the blinds
+     have advanced and stacks hold too many yellow chips (see
+     bigChipIntroductionDue). There is no green 10,000 chip. Light
+     chips take dark edge spots so their bands stay countable too. */
   .chip.d100{background-color:#171717}
   .chip.d500{background-color:#6d3fa0}
   .chip.d1000{background-color:#2456a6}
   .chip.d5000{background-color:#e3b505;--spot:rgba(60,45,0,.80)}
+  .chip.d25000{background-color:#c1272d}
   .deck-graphic{display:flex;align-items:flex-end;gap:5px;height:30px}
   .deck-graphic .back{width:20px;height:29px}
   .deck-graphic .deck-label{font-size:9.5px;font-weight:700;color:#cdbd8d;padding-bottom:3px}
@@ -1085,7 +1087,7 @@ const S = {
   changeInFlight:0, changeInFlightPile:{}, nettedInFlight:0,
   potLayers:null, potLayerPiles:null, potLayerLabels:null,
   centerChipLabel:"", chipLabelLog:[],
-  colorUpAdjustment:0, lastColorUp:null, colorUpDone:{},
+  colorUpAdjustment:0, lastColorUp:null, colorUpDone:{}, chip25000Introduced:false,
   buttonFifthDealt:false,
   deckVisible:false, heroSlots:[], handOrder:[],
   preStart:false, clockStarted:false, countdownSec:null, countdownToken:0,
@@ -1166,7 +1168,7 @@ window.addEventListener("resize", () => { fitPhaseMsg(); fitWaitBox(); });
    dealer returns change, after which the front pile is the exact
    amount. Split pots divide the actual pile, with a dealer
    exchange when the denominations cannot be divided. */
-const CHIP_DENOMS_ASC = [100, 500, 1000, 5000]; // the only chips in play, ever
+const CHIP_DENOMS_ASC = [100, 500, 1000, 5000, 25000]; // 25,000 red joins only at its colour-up
 const CHIP_DENOMS = CHIP_DENOMS_ASC.slice().reverse();
 const STARTING_PILE = {100:10, 500:4, 1000:7, 5000:4};
 const emptyPile = () => ({});
@@ -1193,8 +1195,13 @@ function canonicalPile(amount){
   let rest = Math.max(0, Math.round(amount || 0));
   const pile = {};
   // a denomination that has been coloured up never comes back:
-  // change, exchanges and split piles are made without it
-  const denoms = CHIP_DENOMS.filter(d => !(S.colorUpDone && S.colorUpDone[d]));
+  // change, exchanges and split piles are made without it. The
+  // red 25,000 is likewise never made up out of thin air: until
+  // its colour-up introduction, canonical piles top out at the
+  // yellow 5,000 however large the amount.
+  const denoms = CHIP_DENOMS.filter(d =>
+    !(S.colorUpDone && S.colorUpDone[d]) &&
+    (d !== 25000 || S.chip25000Introduced));
   for (const d of (denoms.length ? denoms : CHIP_DENOMS)){
     const n = Math.floor(rest / d);
     if (n > 0){ pile[d] = n; rest -= n * d; }
@@ -1510,7 +1517,7 @@ function colorUpDenoms(level){
 }
 function currentChipUnit(level){
   const removed = new Set(colorUpDenoms(level));
-  return CHIP_DENOMS_ASC.find(d => !removed.has(d)) || 5000;
+  return CHIP_DENOMS_ASC.find(d => !removed.has(d)) || 25000;
 }
 const roundToChipUnit = (amount, unit) =>
   Math.round(amount / (unit || currentChipUnit())) * (unit || currentChipUnit());
@@ -1531,13 +1538,14 @@ function heroRaiseDefault(ctx, minTo, maxTo){
   else raw = Math.max(curBlinds()[1], S.pot * 0.6);
   return normalizeRaiseAmount(raw, minTo, maxTo);
 }
-const CONSOLIDATE_KEEP = {100:10, 500:10, 1000:15};
-const CONSOLIDATE_GROUP = {100:[5,1], 500:[2,1], 1000:[5,1]};
+const CONSOLIDATE_KEEP = {100:10, 500:10, 1000:15, 5000:10};
+const CONSOLIDATE_GROUP = {100:[5,1], 500:[2,1], 1000:[5,1], 5000:[5,1]};
 function consolidatePile(pile){
   const out = pileCopy(pile);
   for (const d of CHIP_DENOMS_ASC){
     const next = nextDenomOf(d), group = CONSOLIDATE_GROUP[d];
     if (!next || !group) continue;
+    if (next === 25000 && !S.chip25000Introduced) continue; // no red before its colour-up
     const keep = CONSOLIDATE_KEEP[d] || 10;
     const count = out[d] || 0;
     if (count <= keep) continue;
@@ -1554,11 +1562,13 @@ function consolidatePlayer(pl){
   if (pl.stack > 0 && pileSum(pl.chips) === pl.stack)
     pl.chips = consolidatePile(pl.chips);
 }
-/* chip race for one denomination at one table: whole groups are
-   exchanged exactly, odd chips race (weighted by odd count, one
-   chip per player at most), the remainder is rounded up, and a
-   player whose whole stack is odd chips always receives one
-   larger chip so colour-up never eliminates anyone */
+/* Colour-up of one denomination, tournament-wide: whole groups
+   are exchanged exactly and every odd remainder is rounded UP to
+   one chip of the next denomination -- no chip race, nobody
+   loses their odd chips, and a player whose whole stack is odd
+   chips still receives one larger chip, so colour-up never
+   eliminates anyone. The rounded-up value is tracked in
+   S.colorUpAdjustment. */
 function colorUpDenomForPlayers(players, denom){
   const next = nextDenomOf(denom);
   const entries = [];
@@ -1569,58 +1579,86 @@ function colorUpDenomForPlayers(players, denom){
     const value = count * denom;
     const whole = Math.floor(value / next);
     const odd = value % next;
+    const award = odd > 0 ? 1 : 0; // round up, always
     delete pl.chips[denom];
-    if (whole > 0) pl.chips[next] = (pl.chips[next] || 0) + whole;
-    entries.push({p:pl, count, value, whole, odd, award:0,
-      stackAfterRemoval:pl.stack - odd});
+    if (whole + award > 0)
+      pl.chips[next] = (pl.chips[next] || 0) + whole + award;
+    pl.stack = pl.stack - odd + award * next;
+    entries.push({p:pl, count, value, whole, odd, award,
+      stackAfterRemoval:pl.stack - award * next});
   });
   if (!entries.length) return null;
   const totalOdd = entries.reduce((a, e) => a + e.odd, 0);
-  let slots = Math.floor(totalOdd / next) + (totalOdd % next > 0 ? 1 : 0);
-  const forced = entries.filter(e => e.odd > 0 && e.stackAfterRemoval <= 0);
-  forced.forEach(e => { e.award = 1; });
-  slots = Math.max(0, slots - forced.length);
-  if (slots > 0){
-    const tickets = [];
-    entries.filter(e => e.odd > 0 && !e.award)
-      .forEach(e => { for (let i = 0; i < e.odd / denom; i++) tickets.push(e); });
-    shuffleArr(tickets);
-    const seen = new Set();
-    for (const e of tickets){
-      if (slots <= 0) break;
-      if (seen.has(e.p.id)) continue;
-      seen.add(e.p.id); e.award = 1; slots--;
-    }
-  }
-  let adjustment = 0;
-  entries.forEach(e => {
-    if (e.award > 0) e.p.chips[next] = (e.p.chips[next] || 0) + e.award;
-    e.p.stack = e.stackAfterRemoval + e.award * next;
-    adjustment += e.award * next - e.odd;
-  });
+  const adjustment = entries.reduce((a, e) => a + e.award * next - e.odd, 0);
   return {denom, next, totalOdd, adjustment,
     entries:entries.map(e => ({id:e.p.id, count:e.count, whole:e.whole,
       odd:e.odd, award:e.award, stack:e.p.stack,
       chips:pileCopy(e.p.chips)}))};
 }
+/* Introducing the red 25,000: a colour-up of its own, not a
+   removal -- the yellow 5,000 stays in play. It is due once the
+   blinds have advanced to BB 10,000 (Lv16 in the 25-minute
+   structure, Lv13 in the 20-minute one) and stacks have grown
+   bulky enough that somebody is sitting on ten or more yellow
+   chips; before that the red chip does not exist at the table,
+   however big a single stack gets. The exchange itself keeps
+   5-9 yellows per player for betting granularity and turns the
+   rest into reds, five yellows at a time, exactly. */
+const BIG_CHIP_BB = 10000, BIG_CHIP_MIN_YELLOW = 10;
+function bigChipIntroductionDue(players){
+  if (S.chip25000Introduced || !S.struct) return false;
+  if (curBlinds()[1] < BIG_CHIP_BB) return false;
+  const pool = (players || []).concat(
+    S.players.filter(pl => pl.alive && pl.stack > 0));
+  return pool.some(pl => pl.alive && pl.stack > 0 &&
+    pl.chips && (pl.chips[5000] || 0) >= BIG_CHIP_MIN_YELLOW);
+}
+function introduce25000ForPlayers(players){
+  const entries = [];
+  players.forEach(pl => {
+    ensureChipFields(pl);
+    const count = pl.chips[5000] || 0;
+    if (count < BIG_CHIP_MIN_YELLOW || pl.stack <= 0) return;
+    const keep = 5 + (count % 5); // 5-9 yellows stay in front of the seat
+    const groups = (count - keep) / 5;
+    if (groups <= 0) return;
+    pl.chips[5000] = keep;
+    pl.chips[25000] = (pl.chips[25000] || 0) + groups;
+    entries.push({id:pl.id, count, keep, groups, stack:pl.stack,
+      chips:pileCopy(pl.chips)});
+  });
+  if (!entries.length) return null;
+  return {denom:5000, next:25000, introduction:true, totalOdd:0,
+    adjustment:0, entries};
+}
 function colorUpDueForPlayers(players){
   // a denomination is coloured up exactly once, when it stops
   // being needed; after that it is never due again, however many
-  // late entries arrive (their starting stack has none of it)
+  // late entries arrive (their starting stack has none of it).
+  // The red 25,000 introduction is due on its own schedule.
   const denoms = colorUpDenoms().filter(d => !S.colorUpDone[d]);
-  return denoms.length > 0 && players.some(pl =>
+  const removalDue = denoms.length > 0 && players.some(pl =>
     pl.alive && pl.stack > 0 &&
     denoms.some(d => (pl.chips && pl.chips[d]) > 0));
+  return removalDue || bigChipIntroductionDue(players);
 }
 function performColorUp(players, reason, tableId){
   const denoms = colorUpDenoms().filter(d => !S.colorUpDone[d]);
   // tournament-wide, in one go: every alive stack (seated, walking
   // to a seat, or mid check-in) is coloured up together, so the
   // same denomination is never done table by table, and never
-  // twice. The staged sample keeps its own player list.
+  // twice. The staged sample keeps its own player list. The red
+  // 25,000 is introduced only where the hero can see the
+  // procedure announced (between hands at the hero's table, or a
+  // break) -- a background table never slips it in unannounced.
   const live = (reason === "sample" ? players : S.players)
     .filter(pl => pl.alive && pl.stack > 0);
-  if (!denoms.length || !colorUpDueForPlayers(live)) return null;
+  const removalDue = denoms.length > 0 && live.some(pl =>
+    denoms.some(d => (pl.chips && pl.chips[d]) > 0));
+  const introDue = reason !== "background-between-hands" &&
+    bigChipIntroductionDue(live);
+  if (!removalDue && !introDue) return null;
+  const wasIntroduced = S.chip25000Introduced;
   const beforeTableTotal = live.reduce((a, pl) => a + pl.stack, 0);
   const results = [];
   let adjustment = 0;
@@ -1628,12 +1666,22 @@ function performColorUp(players, reason, tableId){
     const r = colorUpDenomForPlayers(live, denom);
     if (r){ results.push(r); adjustment += r.adjustment; }
   }
+  if (introDue){
+    const r = introduce25000ForPlayers(live);
+    if (r) results.push(r);
+  }
   if (!results.length) return null;
-  results.forEach(r => { S.colorUpDone[r.denom] = true; });
+  // only removals are marked done: introducing the red chip does
+  // not retire the yellow 5,000, which stays in play
+  results.filter(r => !r.introduction)
+    .forEach(r => { S.colorUpDone[r.denom] = true; });
+  if (results.some(r => r.next === 25000)) S.chip25000Introduced = true;
   S.colorUpAdjustment += adjustment;
   S.stats.colorUps++;
   const summary = {level:S.level, tableId:(tableId === undefined ? null : tableId),
-    reason:reason || "", denoms:results.map(r => r.denom),
+    reason:reason || "",
+    denoms:results.filter(r => !r.introduction).map(r => r.denom),
+    introduced25000:!wasIntroduced && S.chip25000Introduced,
     results, beforeTableTotal,
     afterTableTotal:live.reduce((a, pl) => a + pl.stack, 0),
     adjustment, fieldTotal:totalChips() + S.pot,
@@ -1669,6 +1717,7 @@ function chipSnapshot(){
       (S.nettedInFlight || 0),
     stacks, breakdowns,
     chipUnit:currentChipUnit(), colorUpDenoms:colorUpDenoms(),
+    chip25000Introduced:S.chip25000Introduced,
     colorUpAdjustment:S.colorUpAdjustment,
     pilePhysicalTotal:stackPileTotal + frontPileTotal +
       pileSum(S.centerPile) + pileSum(S.inFlightPile) +
@@ -5304,9 +5353,17 @@ function handleBust(p, rankAtBust){
    count no longer needs it (22 -> 21 breaks back to 7/7/7).
    Once registration has progressed (past about half the expected
    final entries, or into the second half of the registration
-   period) play moves to normal 7max operation without breaking any
-   table: newcomers and empty-seat filling gradually grow tables to
-   7. Only then can a new table wait for 5 to start (the floor caps
+   period) play moves to normal 7max operation: newcomers fill the
+   shortest table toward 7. As the field approaches its peak
+   (about three quarters of the expected entries in, or the last
+   two registration levels) the floor stops carrying spare tables:
+   excess tables are broken and their players redistributed so
+   the remaining tables run 6-7 handed instead of a row of 4-6
+   handed tables with empty seats everywhere (41 players on 8
+   tables breaks down toward 6 tables, not left at 8). A one-seat
+   hysteresis keeps a table that has just been broken from being
+   reopened by the next entry. Only in this later operation can
+   a new table wait for 5 to start (the floor caps
    that wait at about 5 min, about 2.5 min once 4 are seated, and
    resolves it by moving donors over or dissolving it into empty
    seats). After registration closes, balancing is strict: table
@@ -5326,12 +5383,46 @@ function earlyShortTablePhase(){
   return (vnow() - S.startV) * 2 < regNominalMs();
 }
 const seatedTotal = () => S.tables.reduce((a, t) => a + t.seats.length, 0);
+/* Mid-tournament peak: registration is still open and the early
+   6-handed phase is over, and the field is approaching its peak
+   size -- about three quarters of the expected final entries are
+   in, or play has reached the last two registration levels.
+   From here the floor fills toward 7max and breaks spare tables
+   instead of letting empty seats accumulate across too many
+   tables while busts outpace the remaining entries. */
+function peakFillPhase(){
+  if (!S.struct || !regOpen() || earlyShortTablePhase()) return false;
+  if (S.level >= S.struct.regClose - 1) return true;
+  return S.entryTarget > 0 &&
+    S.totalEntries >= Math.ceil(S.entryTarget * 0.75);
+}
 function desiredTableCount(players){
   // Minimum number of 7max tables. Early on, spreading that many
   // tables evenly is what keeps every table closest to the ideal
   // of 6 (15 = 5/5/5, 20 = 7/7/6, 22 = 6/6/5/5, 30 = 6x5) and
   // never leaves a table of 4 or fewer once 10+ are playing.
   return Math.max(1, Math.ceil(Math.max(1, players) / TABLE_MAX));
+}
+/* Is a table break due to pack the field down? Early on (closest
+   to 6), in the final registration level, and after registration
+   closes this is strict: any table beyond the 7max minimum
+   breaks. In the peak-fill phase it breaks with one seat of
+   hysteresis -- the players must fit the remaining tables with
+   a seat to spare -- so 41 players on 8 tables breaks twice
+   toward 6 tables of 6-7, while 42 on 7 tables (6 each, entries
+   still filling the empty seats) is left alone until a bust
+   makes it 41. Between the early phase and the peak, tables are
+   not broken: entries are still arriving fast enough to fill
+   the empty seats. */
+function tablePackingDue(){
+  if (!S.struct || S.tables.some(t => t.waitingForTen)) return false;
+  const players = seatedTotal() + pendingSeatCount();
+  if (S.tables.length <= desiredTableCount(players)) return false;
+  if (earlyShortTablePhase() || !regOpen() ||
+      S.level >= S.struct.regClose) return true;
+  if (peakFillPhase())
+    return players <= (S.tables.length - 1) * TABLE_MAX - 1;
+  return false;
 }
 function startTable(t){
   if (!t || t.started) return;
@@ -5460,6 +5551,7 @@ function waitingResolutionDue(t){
 function balanceTargetDiff(){
   if (!regOpen()) return 1; // after reg close: sizes differ by at most 1
   if (earlyShortTablePhase()) return 1; // early tables stay even around the ideal of 6
+  if (peakFillPhase()) return 1; // peak fill: tables run 6-7, never 7 beside 5
   if (S.level >= S.struct.regClose) return 2; // final level (waiting tables resolved separately)
   return 2; // late registration, filling toward 7max
 }
@@ -5475,7 +5567,7 @@ function updateImbalanceClock(){
 function imbalanceDue(){
   const diff = startedDiff();
   if (diff <= balanceTargetDiff()) return false;
-  if (diff >= 5 || !regOpen() || earlyShortTablePhase()) return true;
+  if (diff >= 5 || !regOpen() || earlyShortTablePhase() || peakFillPhase()) return true;
   const persistMs = 2 * 60000;
   return !!S.imbalanceSince && vnow() - S.imbalanceSince >= persistMs;
 }
@@ -5905,24 +5997,19 @@ function planBalanceActionInner(){
   const openPlan = planEarlyOpenTable();
   if (openPlan) return openPlan;
   // Too many tables for the players left: break one and redistribute
-  // evenly. Early on this restores the closest-to-6 spread after
-  // busts; from the final registration level on -- and strictly
-  // after registration closes -- tables pack down to the minimum
-  // number of 7max tables (41 players = 6 tables, 43 = 7), never
-  // leaving a row of 5-6 handed tables running. A newcomer still
-  // walking to a seat does not block the break: they are counted
-  // in the total and sit at a surviving table.
-  const packing = earlyShortTablePhase() || !regOpen() ||
-    (S.struct && S.level >= S.struct.regClose);
-  if (packing){
-    // A waiting-for-10 table is never broken back into the main
-    // table after a bust (7+1 -> 6+1 stays); newcomers fill the
-    // waiting table and it evens to 5/5 at 10 seated instead.
-    if (S.tables.length >
-          desiredTableCount(seatedTotal() + pendingSeatCount()) &&
-        !S.tables.some(t => t.waitingForTen))
-      return planTableBreak();
-  }
+  // evenly (tablePackingDue). Early on this restores the
+  // closest-to-6 spread after busts; from the mid-tournament peak
+  // on, spare tables break so the field fills toward 7max instead
+  // of running a row of 4-6 handed tables (41 players on 8 tables
+  // packs toward 6), and from the final registration level on --
+  // strictly after registration closes -- tables pack to the
+  // minimum number of 7max tables. A newcomer still walking to a
+  // seat does not block the break: they are counted in the total
+  // and sit at a surviving table. A waiting-for-10 table is never
+  // broken back into the main table after a bust (7+1 -> 6+1
+  // stays); newcomers fill the waiting table and it evens to 5/5
+  // at 10 seated instead.
+  if (tablePackingDue()) return planTableBreak();
   if (pendingSeatCount() > 0) return null; // other balancing lets them sit first
   updateImbalanceClock();
   if (imbalanceDue()) return planDiffBalance();
@@ -6246,13 +6333,19 @@ function seatPlayer(p){
   // Late registration / 7max: fill a waiting new table first (so it
   // reaches 5 and starts), then the shortest started table (tables
   // grow from 6 to 7 this way); open a new waiting table only when
-  // every started table is full.
-  let cand = waitingTables()
+  // every started table is full. In the peak-fill phase the order
+  // flips: empty seats at started tables are filled toward 7
+  // first, so a waiting table is not kept alive -- and a spare
+  // table not started -- while started tables sit short; it is
+  // dissolved into those empty seats instead.
+  const waitingCand = () => waitingTables()
     .filter(t => t.seats.length < TABLE_MAX && tableEffectiveSize(t) < TABLE_MAX)
     .sort((a, b) => tableEffectiveSize(b) - tableEffectiveSize(a))[0];
-  if (!cand) cand = startedTables()
+  const startedCand = () => startedTables()
     .filter(t => t.seats.length < TABLE_MAX && tableEffectiveSize(t) < TABLE_MAX)
     .sort((a, b) => tableEffectiveSize(a) - tableEffectiveSize(b))[0];
+  let cand = peakFillPhase() ? (startedCand() || waitingCand())
+    : (waitingCand() || startedCand());
   if (!cand){
     cand = {id:Math.max(0, ...S.tables.map(t => t.id)) + 1, seats:[], buttonId:-1,
       started:false, waitingSince:vnow(), fourSince:0, crossedBreak:false, deckReady:true,
@@ -7959,19 +8052,27 @@ async function doBreak(){
   // actually become unnecessary (100 chips are still needed at
   // 400-800 / ante 1,200, so that break has no colour-up at
   // all), and each denomination exactly once, tournament-wide.
+  // The red 25,000 introduction follows its own timing
+  // (bigChipIntroductionDue) and lands between hands if no break
+  // coincides.
   const colorDenoms = colorUpDenoms().filter(d => !S.colorUpDone[d]);
-  const summary = colorDenoms.length
+  const summary = (colorDenoms.length ||
+      bigChipIntroductionDue(S.players.filter(pl => pl.alive)))
     ? performColorUp(S.players.filter(pl => pl.alive), "break", null)
     : null;
   const denomText = summary
     ? summary.denoms.map(d => fmt(d) + "チップ").join("・") : "";
+  const introText = summary && summary.introduced25000
+    ? "25,000チップ（赤）を導入し、5,000チップを両替しています…" : "";
   log("ブレイク（" + BREAK_MIN + "分）。" +
     (summary ? "チップアップを行います。" :
       "エントリー受付はブレイク中も続きます。"), "sys");
   setPhase(summary ? "ブレイク中（カラーアップ中）" : "ブレイク中");
   const steps = summary ? [
-    "ディーラーが" + denomText + "を回収しています…",
-    "カラーアップ中：端数はチップレースで処理しています…",
+    introText || ("ディーラーが" + denomText + "を回収しています…"),
+    summary.introduced25000
+      ? "カラーアップ中：5,000チップ5枚を25,000チップ（赤）1枚に両替しています…"
+      : "カラーアップ中：端数は切り上げで処理しています…",
     "各卓でスタックと内訳を確認しています…",
     "カラーアップ完了。再開までお待ちください…"
   ] : [
@@ -8248,11 +8349,7 @@ async function mainLoop(){
     if (S.balancePending || heroWaitUntilFor(activeTransits()) > vnow() ||
         tableById(S.heroTableId).seats.length < 2 ||
         waitingTables().some(t => waitingResolutionDue(t)) || imbalanceDue() ||
-        planEarlyOpenTable() ||
-        ((earlyShortTablePhase() || !regOpen() ||
-            S.level >= S.struct.regClose) &&
-          S.tables.length >
-            desiredTableCount(seatedTotal() + pendingSeatCount())))
+        planEarlyOpenTable() || tablePackingDue())
       await balanceTables();
     if (S.ended) return;
     // colour-up between hands when there is no break in between
@@ -8264,11 +8361,14 @@ async function mainLoop(){
         heroTableNow.seats.map(id => S.players[id]),
         "between-hands", heroTableNow.id);
       if (summary){
-        setPhase("カラーアップ：" +
-          summary.denoms.map(d => fmt(d)).join("・") +
-          "チップを両替しています…");
-        setWaitMsg("カラーアップ中",
-          "端数はチップレースで処理しています。クロックは進み続けます…");
+        setPhase(summary.introduced25000
+          ? "カラーアップ：25,000チップ（赤）を導入し、5,000チップを両替しています…"
+          : "カラーアップ：" +
+            summary.denoms.map(d => fmt(d)).join("・") +
+            "チップを両替しています…");
+        setWaitMsg("カラーアップ中", summary.introduced25000
+          ? "5,000チップ5枚を25,000チップ（赤）1枚に両替しています。クロックは進み続けます…"
+          : "端数は切り上げで処理しています。クロックは進み続けます…");
         renderSeats();
         await sleep(rf(20000, 40000));
         if (S.ended) return;
@@ -8383,7 +8483,7 @@ function startTournament(){
     waitingOpened:0, waitingResolved:0, balanceMoves:0, tableBreaks:0, earlyTablesOpened:0,
     drawNormal:0, drawCaseA:0, drawCaseB:0, drawCaseC:0, drawReshuffles:0, drawBurns:0,
     chipChanges:0, chipExchanges:0, colorUps:0};
-  S.colorUpAdjustment = 0; S.lastColorUp = null; S.colorUpDone = {};
+  S.colorUpAdjustment = 0; S.lastColorUp = null; S.colorUpDone = {}; S.chip25000Introduced = false;
   S.centerPile = {}; S.inFlightPile = {}; S.changeInFlight = 0;
   S.changeInFlightPile = {}; S.potLayerPiles = null;
   S.entryTimes = []; S.imbalanceSince = 0; S.balanceLog = []; S.balancePending = false;
@@ -8560,7 +8660,8 @@ if (TEST){
     posLabels:Object.fromEntries(S.players.filter(pl => pl.alive)
       .map(pl => [pl.id, pl.posLabel])),
     startedDiff:startedDiff(), balanceTargetDiff:balanceTargetDiff(),
-    earlyShortTablePhase:earlyShortTablePhase(),
+    earlyShortTablePhase:earlyShortTablePhase(), peakFillPhase:peakFillPhase(),
+    tablePackingDue:tablePackingDue(),
     desiredTables:desiredTableCount(seatedTotal() + pendingSeatCount()),
     heroTableSize:(()=>{const t=tableById(S.heroTableId); return t ? t.seats.length : 0;})(),
     phase:S.phase,
@@ -9068,6 +9169,7 @@ if (TEST){
     S.changeInFlightPile = {}; S.nettedInFlight = 0;
     S.potLayers = null; S.potLayerPiles = null; S.potLayerLabels = null;
     S.colorUpAdjustment = 0; S.lastColorUp = null; S.handOrder = [];
+    S.chip25000Introduced = !!o.chip25000Introduced;
     S.deckVisible = false; S.heroSlots = []; clearPreActions(); S.balancePending = false;
     S.drawDeclareWindow = false; S.bettingPhase = null; S.heroActedThisRound = false;
     S.dealingWindow = false; S.postDrawWindow = false; S.preActionWindow = false;
@@ -11151,7 +11253,8 @@ if (TEST){
       call600:run(call, 400)};
   };
   /* physical chip system: starting pile, payments, change, split
-     exchange, colour-up race, consolidation, chip units (test only) */
+     exchange, colour-up round-up, red 25,000 introduction,
+     consolidation, chip units (test only) */
   window.__chipUnitSample = () => {
     const fake = (id, stack, chips) => ({id, alive:true, stack,
       chips:pileCopy(chips), frontChips:0, frontPile:{}, pendingChange:null});
@@ -11169,12 +11272,13 @@ if (TEST){
     const splitExchange = splitPile({1000:1, 500:1, 100:1}, [800, 800]);
     const consolidated = consolidatePile(
       {100:23, 500:12, 1000:27, 5000:12});
-    // colour-up race at A Lv9 (100s removed): odd 300/0/300/200,
-    // the 300 stack must not be eliminated
+    // colour-up round-up at A Lv9 (100s removed): odd 300/0/300/200
+    // all round up to a 500; the 300 stack must not be eliminated
     const saved = {struct:S.struct, level:S.level,
       adjustment:S.colorUpAdjustment, lastColorUp:S.lastColorUp,
-      colorUpDone:S.colorUpDone, colorUps:S.stats.colorUps};
-    S.colorUpDone = {};
+      colorUpDone:S.colorUpDone, colorUps:S.stats.colorUps,
+      introduced:S.chip25000Introduced};
+    S.colorUpDone = {}; S.chip25000Introduced = false;
     S.struct = STRUCTS.A; S.level = 9;
     const racePlayers = [
       fake(910, 30300, {100:13, 500:4, 1000:7, 5000:4}),
@@ -11184,6 +11288,27 @@ if (TEST){
     const raceBefore = racePlayers.reduce((a, pl) => a + pl.stack, 0);
     const race = performColorUp(racePlayers, "sample", null);
     const raceAfter = racePlayers.reduce((a, pl) => a + pl.stack, 0);
+    // red 25,000: not due early however bulky the stack, no
+    // canonical pile contains it before introduction; at A Lv16
+    // (BB 10,000) the colour-up exchanges excess yellows exactly,
+    // keeps 5-9 yellows, and does not retire the 5,000
+    const bigEarlyDue = bigChipIntroductionDue(
+      [fake(920, 115000, {5000:23})]);
+    const canonicalBeforeIntro = canonicalPile(115000);
+    S.level = 16; S.colorUpDone = {100:true, 500:true};
+    const bigPlayers = [
+      fake(921, 115000, {5000:23}),
+      fake(922, 45000, {5000:9}),
+      fake(923, 50000, {5000:10})];
+    const big = performColorUp(bigPlayers, "sample", null);
+    const bigChip = {earlyDue:bigEarlyDue, canonicalBeforeIntro,
+      introduced25000:big ? big.introduced25000 : null,
+      flag:S.chip25000Introduced, colorUpDone5000:!!S.colorUpDone[5000],
+      canonicalAfterIntro:canonicalPile(115000),
+      players:bigPlayers.map(pl => ({id:pl.id, stack:pl.stack,
+        chips:pileCopy(pl.chips),
+        pileSumOk:pileSum(pl.chips) === pl.stack}))};
+    S.colorUpDone = {}; S.chip25000Introduced = false;
     const units = {};
     for (const key of ["A", "B"]){
       S.struct = STRUCTS[key];
@@ -11193,7 +11318,8 @@ if (TEST){
     }
     Object.assign(S, {struct:saved.struct, level:saved.level,
       colorUpAdjustment:saved.adjustment, lastColorUp:saved.lastColorUp,
-      colorUpDone:saved.colorUpDone});
+      colorUpDone:saved.colorUpDone,
+      chip25000Introduced:saved.introduced});
     S.stats.colorUps = saved.colorUps;
     return {
       startingPile:pileCopy(STARTING_PILE),
@@ -11214,7 +11340,7 @@ if (TEST){
           chips:pileCopy(pl.chips),
           pileSumOk:pileSum(pl.chips) === pl.stack,
           has100:(pl.chips[100] || 0) > 0}))},
-      units};
+      bigChip, units};
   };
   /* all-in accounting: heads-up vs an all-in is one pot (plus
      any uncalled return) however uneven the folded money was;
