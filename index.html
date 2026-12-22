@@ -418,7 +418,7 @@
     box-shadow:0 2px 6px rgba(0,0,0,.5);pointer-events:none;white-space:nowrap}
   .allin-marker.outer-left{left:4px}
   .allin-marker.outer-right{right:4px}
-  .seat .stk{font-size:11.5px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;font-weight:800;white-space:nowrap}
+  .seat .stk{font-size:11.5px;line-height:1.2;min-height:1.2em;overflow:hidden;text-overflow:ellipsis;font-weight:800;white-space:nowrap}
   .seat .stk small{color:#5c6a5f;font-weight:600;font-size:9.5px}
   .allin-pill{display:inline-block;background:#b03a2e;color:#fff;border-radius:4px;padding:0 5px;
     font-size:9.5px;font-weight:800;letter-spacing:.07em;vertical-align:1px;margin-left:4px;line-height:1.6}
@@ -460,7 +460,7 @@
     letter-spacing:.14em;border-radius:5px;padding:1px 8px;vertical-align:2px}
   #hsPos{font-size:16px;font-weight:800;color:#e8cd7d;margin-left:7px;letter-spacing:.03em}
   #heroSeat>div:first-child{white-space:nowrap;line-height:18px}
-  #heroSeat .stk{color:#f4f1e8;font-size:12.5px;line-height:15px}
+  #heroSeat .stk{color:#f4f1e8;font-size:12.5px;line-height:15px;min-height:15px}
   #heroSeat .act{line-height:11px;min-height:11px}
   #heroSeat .stk small{color:#b9c4b2}
   #heroSeat .act{color:#cfd8c8}
@@ -480,7 +480,7 @@
   .hero-info .you{display:inline-block;background:#b03a2e;color:#fff;font-weight:800;font-size:9.5px;
     letter-spacing:.14em;border-radius:5px;padding:1px 7px;vertical-align:3px}
   #heroPos{font-size:17px;font-weight:800;color:var(--gold);margin-left:6px;line-height:1.15}
-  .hero-info .stk{font-weight:800;font-size:11px;letter-spacing:-.02em;white-space:nowrap}
+  .hero-info .stk{font-weight:800;font-size:11px;letter-spacing:-.02em;white-space:nowrap;min-height:15px}
   .hero-info .act{color:var(--muted);font-size:10.5px;line-height:1.35}
   .hero-right{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px}
   #heroHandLabel{color:var(--muted);font-size:10.5px;line-height:1.35;height:15px;text-align:center;
@@ -3075,6 +3075,17 @@ function clearSeatStatus(pl){
   pl.entryLabel = "";
   if (SEAT_STATUS_RE.test(pl.lastAction || "")) pl.lastAction = "";
 }
+/* A new entry / re-entry has no stack in front of them until the
+   dealer has handed it over: while they are queued for check-in
+   (手続き待ち), having their receipt checked, or receiving the
+   stack, the seat shows no stack at all — the 30,000 appears
+   only once the handover is complete. entryLabel is set when
+   they enter and entryProcedureDone only at the end of the
+   handover, so the pair marks exactly that window. Players
+   seated from the start and balancing arrivals carry no
+   entryLabel and always show their stack. The stack line keeps
+   its height while blank, so the seat card never changes size. */
+const stackNotYetHandedOver = pl => !!(pl.entryLabel && !pl.entryProcedureDone);
 function seatStatusText(pl){
   const st = pl.lastAction || "";
   if (st === "新規エントリー" || st === "リエントリー")
@@ -3179,8 +3190,10 @@ function renderStatus(){
   $("ckReg").textContent = regMs <= 0 ? "CLOSED"
     : isFinite(regMs) ? elapsedStr(regMs) : "-";
   const h = hero();
-  // the hero stack/BB lives in the hand panel below, not the clock bar
-  $("heroStack").innerHTML = isAllIn(h) ? '0<span class="allin-pill">ALL-IN</span>'
+  // the hero stack/BB lives in the hand panel below, not the clock bar;
+  // on a re-entry it stays blank until the stack is handed over
+  $("heroStack").innerHTML = stackNotYetHandedOver(h) ? ""
+    : isAllIn(h) ? '0<span class="allin-pill">ALL-IN</span>'
     : fmt(h.stack) + "・" + bbStr(h.stack, bb);
   $("heroPos").textContent = h.posLabel || "-";
   $("heroAct").textContent = seatStatusText(h);
@@ -3190,7 +3203,8 @@ function renderStatus(){
   $("hsSeatNo").textContent = heroSeatNo ? "#" + heroSeatNo : "";
   $("hsButton").hidden = !isButtonPlayer(h, tableById(S.heroTableId));
   $("hsAllIn").hidden = !isAllIn(h);
-  $("hsStack").innerHTML = isAllIn(h) ? '0<span class="allin-pill">ALL-IN</span>'
+  $("hsStack").innerHTML = stackNotYetHandedOver(h) ? ""
+    : isAllIn(h) ? '0<span class="allin-pill">ALL-IN</span>'
     : fmt(h.stack) + " <small>(" + bbStr(h.stack, bb) + ")</small>";
   $("hsAct").textContent = seatStatusText(h) +
     (h.drawCount !== null && h.inHand && !h.folded && !isWinner(h) && !/チェンジ|パット/.test(h.lastAction || "")
@@ -3238,7 +3252,8 @@ const FIXED_SEAT_SLOTS = [
   [14.4,69.5],[14.4,36.5],[31,12.5],[69,12.5],[85.6,36.5],[85.6,69.5]
 ];
 const isAllIn = p => p.inHand && !p.folded && p.stack === 0 && p.contrib > 0;
-const stkHTML = (p, bb) => isAllIn(p)
+const stkHTML = (p, bb) => stackNotYetHandedOver(p) ? ""
+  : isAllIn(p)
   ? '0<span class="allin-pill">ALL-IN</span>'
   : fmt(p.stack) + " <small>" + bbStr(p.stack, bb) + "</small>";
 /* keep bet badges inside the table box: nudge down/in if a top-row or
@@ -4932,10 +4947,12 @@ function startTable(t){
   } else {
     t.buttonPlayerId = t.seats.length ? t.seats[0] : -1;
   }
-  // The seat / button decision is a visible dealer step once
-  // everyone has arrived, not an instant internal shuffle: it is
-  // recorded here (7-11s) and, at the hero's table, shown in the
-  // centre before the first hand (runButtonDecisionIfNeeded).
+  // The button decision is a visible dealer step once everyone
+  // has arrived, not an instant internal shuffle: it is recorded
+  // here (7-11s) and, at the hero's table, shown in the centre
+  // before the first hand (runButtonDecisionIfNeeded). The seat
+  // order is not the dealer's to decide — seats come from the
+  // seat cards the floor handed out, and nobody is reseated.
   // At other tables it runs inside the dealer set-up window below.
   t.nextButtonId = t.buttonPlayerId;
   t.buttonDecisionMs = Math.round(rf(7000, 11000));
@@ -4947,10 +4964,11 @@ function startTable(t){
     if (pl.entryLabel){
       if (pl.lastAction === "新卓開始待ち") pl.lastAction = pl.entryLabel;
     } else clearSeatStatus(pl); });
-  log("Table " + (t.id + 1) + " が席抽選・ボタン決定のうえ" + t.seats.length + "名で開始しました。", "sys");
+  log("Table " + (t.id + 1) + " がボタン決定のうえ" + t.seats.length + "名で開始しました。", "sys");
 }
-/* New table, everyone seated: the dealer confirms the seat order
-   and decides the button position in view of the table, then
+/* New table, everyone seated in the seats their seat cards gave
+   them — the dealer does not decide the seat order. The dealer
+   only decides the button position in view of the table, then
    names the button player (BTN marker on their seat) before the
    first shuffle. Runs after any newcomer receipt/stack procedure
    at that table, so the dealer is never doing both at once. */
@@ -4962,9 +4980,9 @@ async function runButtonDecisionIfNeeded(){
   const btnP = S.players[t.buttonPlayerId];
   const btnName = !btnP ? "BTN" : btnP.isHero ? "あなた" : btnP.name;
   const startedAt = vnow();
-  setPhase("新卓開始：ディーラーが席順とボタンを決めています…");
+  setPhase("新卓開始：ディーラーがボタンの位置を決めています…");
   setWaitMsg("新卓開始",
-    "全員着席しました。ディーラーが席順を確認し、ボタンの位置を決めています…");
+    "全員着席しました。ディーラーがボタンの位置を決めています…");
   renderSeats();
   await sleep(total * 0.65);
   if (S.ended) return;
@@ -5596,8 +5614,9 @@ function finalizeBalancePlan(plan){
   if (!plan || plan._finalized) return;
   if (plan._transits.some(tr => !tr.arrived)) return;
   plan._finalized = true;
-  // Everyone has sat down: only now does a new table draw seats,
-  // decide the button and start.
+  // Everyone has sat down in their seat-card seats: only now
+  // does a new table decide the button and start. The dealer
+  // never decides the seat order.
   if (plan.newTable) startTable(plan.newTable);
   plan.startTables.forEach(t => startTable(t));
   if (plan.removeTables.length)
@@ -7011,7 +7030,7 @@ async function heroWaitingLoop(){
     if (t.seats.length >= NEW_TABLE_START && !incomingTo(t.id).length){
       startTable(t);
       // back to mainLoop: newcomer procedures first, then the
-      // visible seat/button decision, then the first shuffle
+      // visible button decision, then the first shuffle
       return;
     }
     if (S.pendingBreak) return; // break first, then floor resolves the waiting table
@@ -7528,7 +7547,7 @@ async function mainLoop(){
       }
     }
     // a just-started hero table: newcomer check-ins, then the
-    // visible seat/button decision, before any further balancing
+    // visible button decision, before any further balancing
     const htFresh = tableById(S.heroTableId);
     if (htFresh && htFresh.started && (htFresh.buttonDecisionPending ||
         seatProcedureQueuedAt(S.heroTableId).length ||
@@ -7578,7 +7597,7 @@ async function mainLoop(){
       continue;
     }
     // between hands: newcomer receipt/stack procedures one at a
-    // time, then a new table's seat/button decision — the dealer
+    // time, then a new table's button decision — the dealer
     // does these before, and never during, the next shuffle
     await runSeatProceduresBetweenHands();
     if (S.ended) return;
