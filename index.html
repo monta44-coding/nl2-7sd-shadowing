@@ -769,10 +769,54 @@ function shuffleArr(a){ for (let i = a.length - 1; i > 0; i--){ const j = Math.f
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmt = n => Math.round(n).toLocaleString("ja-JP");
 
-/* virtual clock: SPEED=1 is real time */
+/* virtual clock: SPEED=1 is real time. curSpeed only ever rises
+   above SPEED during an away catch-up (below): when the page has
+   been hidden (tab switched, phone locked) the browser throttles
+   or suspends every timer, so the game sequence cannot run while
+   the wall clock keeps going. On return the simulated clock is
+   rewound to the moment the page was hidden and the whole absence
+   is replayed at high speed -- hero away from the seat, blinds and
+   ante taken, other tables, entries, levels and breaks all
+   advancing -- until simulated time catches up with real time.
+   Time therefore never advances without the actions advancing
+   with it, and the level is never left behind. */
 let vStart = 0, rStart = 0;
-function vnow(){ return vStart + (performance.now() - rStart) * SPEED; }
-function sleep(vms){ return new Promise(res => setTimeout(res, Math.max(0, vms / SPEED))); }
+let curSpeed = SPEED;
+let catchUp = null;   // {targetV, startV, elapsedV, prevHeroAway, timer}
+let awayInfo = null;  // {real, v} recorded when the page is hidden
+let lastTickReal = 0, lastTickV = 0;
+function vnow(){ return vStart + (performance.now() - rStart) * curSpeed; }
+let _yieldCount = 0;
+function yieldTurn(){
+  // during catch-up most sleeps are far below one real frame;
+  // resolve them on microtasks, yielding to the event loop every
+  // few dozen steps so the clock bar and tick keep updating
+  if (++_yieldCount % 40 === 0)
+    return new Promise(res => setTimeout(res, 0));
+  return Promise.resolve();
+}
+function sleep(vms){
+  // Deadline-based, not duration-based: a sleep that was pending
+  // when the page was hidden keeps its simulated deadline, so the
+  // catch-up replay honours the original sequence timing instead
+  // of every overdue timer firing at once on return.
+  const deadline = vnow() + Math.max(0, vms);
+  return new Promise(res => {
+    const check = () => {
+      if (!TEST && document.hidden && !catchUp){
+        // frozen with the page; the absence is replayed on return
+        setTimeout(check, 1000);
+        return;
+      }
+      const remainV = deadline - vnow();
+      if (remainV <= 0){ res(); return; }
+      const realMs = remainV / curSpeed;
+      if (catchUp && realMs < 2){ yieldTurn().then(check); return; }
+      setTimeout(check, Math.min(Math.max(realMs, 0), catchUp ? 50 : 1000));
+    };
+    check();
+  });
+}
 function elapsedStr(ms){
   const s = Math.floor(ms / 1000);
   const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
@@ -1052,6 +1096,7 @@ const S = {
   // heroAway is the toggle; heroAwayHand latches it for the hand
   // in progress, so returning mid-hand only rejoins next hand
   heroAway:false, heroAwayHand:false,
+  catchUp:null, lastAwayMin:0,
   startV:0, tickTimer:null, balancePending:false, heroBustRank:null,
   // final-table bubble: hand-for-hand at 8 left (FT is 7), then a
   // 30-minute photo break with the tournament clock stopped
@@ -1080,7 +1125,9 @@ function fitPhaseMsg(){
     size -= 0.5; el.style.fontSize = size + "px";
   }
 }
-function setPhase(msg){ S.phase = msg; const el = $("phaseMsg");
+function setPhase(msg){ S.phase = msg;
+  if (catchUp) return; // replaying an absence: no per-step rendering
+  const el = $("phaseMsg");
   $("phaseMsgText").textContent = msg;
   el.classList.toggle("announce", msg.indexOf("Dealer, Shuffle Up and Deal!") === 0);
   fitPhaseMsg();
@@ -1252,15 +1299,16 @@ function overpayPileFrom(chips, amount){
 /* Take a payment out of a player's stack. The returned pile is what
    is physically pushed forward: the exact combination when it can
    be made, otherwise the overpaying chip(s). An overpaying chip
-   stays in front of the seat as-is — for a bet/call/raise exactly
-   as for a blind, the dealer does NOT hand change back straight
-   away; the amount badge shows the bet amount and the change is
-   only handed over, with the 「釣り」callout, when the dealer
-   collects the front chips at the end of the round or awards the
-   pot (resolveDeferredChangeExact / collectFoldedBlind). The
-   ante is never overpaid: if it cannot be made exactly the dealer
-   brokers an exchange with another player first
-   (exchangeForAnte). */
+   stays in front of the seat as-is. For a bet, call or raise --
+   post-draw first bet included -- exactly as for a blind, nobody
+   exchanges on the spot: the big chip goes out, the amount is
+   declared (the badge shows the declared amount), and the change
+   is only handed over, with the 「釣り」callout, in the gap
+   between streets when the dealer collects the front chips, or
+   netted into the award. Progression comes first. The ante is
+   the exception handled between hands: if blind + ante cannot
+   both come out exact, an exchange is brokered during the
+   shuffle (exchangeForBlindAnte). */
 function payFromStack(pl, amount, opts){
   ensureChipFields(pl);
   const o = opts || {};
@@ -1305,6 +1353,75 @@ function payFromStack(pl, amount, opts){
   } else pl.pendingChange = payment;
   S.stats.chipChanges++;
   return payment;
+}
+/* Put chips forward for a bet / call / raise of `delta` more
+   (post-draw first bet included; delta is the whole bet there).
+   When the player already has chips in front of the seat (a blind,
+   an earlier call, their own bet facing a raise), those chips are
+   pulled back first and the new total goes out as one clean pile,
+   exactly as live: SB 100 raising to 500 pulls the black chip back
+   and puts a single 500 chip out -- never the 100 left sitting
+   beside an extra 500 chip with change owed on top. The combined
+   stack + front chips are what the total is made from, so an
+   overpay (and its deferred change) only happens when the total
+   itself cannot be made exactly from everything the player has.
+   Any change owed on the pulled-back chips is absorbed into the
+   new pile. The ante pile, while it is still in front of the BB
+   seat, is dead money and is never part of the bet total. */
+function pushBetChips(p, delta){
+  ensureChipFields(p);
+  const amt = Math.max(0, Math.min(Math.round(delta || 0), p.stack));
+  if (amt === 0) return {amount:0, pile:{}, paidPile:{}, exactPile:{},
+    changePile:{}, change:0, exact:true, stage:"settled",
+    pulledBackPile:{}, frontPileAfter:pileCopy(p.frontPile)};
+  const frontBefore = p.frontChips || 0;
+  const betBefore = Math.max(0, frontBefore - (p.anteFront || 0));
+  if (betBefore <= 0 && !unsettledPayments(p).length){
+    const payment = payFromStack(p, amt);
+    p.frontChips = frontBefore + payment.amount;
+    pileAddInto(p.frontPile, payment.pile);
+    return Object.assign(payment, {target:payment.amount,
+      pulledBackPile:{}, frontPileAfter:pileCopy(p.frontPile)});
+  }
+  const antePile = pileCopy(p.anteFrontPile);
+  const pulled = pileCopy(p.frontPile);
+  pileSubInto(pulled, antePile);
+  const combined = pileMerge([p.chips, pulled]);
+  const target = betBefore + amt;
+  if (pileSum(combined) < target){
+    // staged / inconsistent piles only: fall back to adding the
+    // increment rather than inventing chips
+    const payment = payFromStack(p, amt);
+    p.frontChips = frontBefore + payment.amount;
+    pileAddInto(p.frontPile, payment.pile);
+    return Object.assign(payment, {target,
+      pulledBackPile:{}, frontPileAfter:pileCopy(p.frontPile)});
+  }
+  let newPile = exactPileFrom(combined, target);
+  let change = 0;
+  if (!newPile){
+    newPile = overpayPileFrom(combined, target);
+    change = pileSum(newPile) - target;
+  }
+  p.chips = pileCopy(combined);
+  pileSubInto(p.chips, newPile);
+  p.stack -= amt;
+  p.frontPile = pileMerge([antePile, newPile]);
+  p.frontChips = frontBefore + amt;
+  // the pulled-back chips carried any change owed on them; the
+  // new pile replaces both deferred records with at most one
+  p.blindPayment = null; p.pendingChange = null;
+  if (change > 0){
+    p.pendingChange = {amount:target, pile:pileCopy(newPile),
+      paidPile:pileCopy(newPile), exactPile:canonicalPile(target),
+      changePile:canonicalPile(change), change, exact:false,
+      stage:"pushed", kind:"bet"};
+    S.stats.chipChanges++;
+  }
+  return {amount:amt, target, pile:newPile, paidPile:pileCopy(newPile),
+    exactPile:canonicalPile(target), changePile:canonicalPile(change),
+    change, exact:change === 0, stage:change > 0 ? "pushed" : "settled",
+    pulledBackPile:pulled, frontPileAfter:pileCopy(p.frontPile)};
 }
 function settleChangeNow(pl, payment){
   if (!payment || !payment.change || payment.stage === "settled") return;
@@ -1655,6 +1772,7 @@ function dealerCardHTML(){
   return "";
 }
 function renderPot(){
+  if (catchUp) return;
   const box = $("potBox"), gfx = $("potGraphic");
   if (!box || !gfx) return;
   if (S.preStart){
@@ -1789,6 +1907,7 @@ const deckPoint = () => pctPoint(50, 42);
 /* fly one graphic across the felt; resolves when it arrives */
 function flyGraphic(html, from, to, durMs, fadeOut){
   return new Promise(resolve => {
+    if (catchUp){ resolve(); return; } // no felt animation in a replay
     const layer = $("fxLayer");
     if (!layer || !from || !to){ resolve(); return; }
     const el = document.createElement("div");
@@ -1796,7 +1915,7 @@ function flyGraphic(html, from, to, durMs, fadeOut){
     el.style.left = from.x + "px"; el.style.top = from.y + "px";
     layer.appendChild(el);
     const dx = to.x - from.x, dy = to.y - from.y;
-    const dur = Math.max(30, durMs / SPEED);
+    const dur = Math.max(30, durMs / curSpeed);
     let done = false;
     const finish = () => { if (done) return; done = true; el.remove(); resolve(); };
     if (el.animate){
@@ -1813,20 +1932,19 @@ function flyGraphic(html, from, to, durMs, fadeOut){
 const flyChips = (from, to, pileOrAmount, dur) =>
   flyGraphic(chipStackHTML(pileOrAmount, true), from, to, dur || 620, false);
 /* ---------- dealer change & exchange, the live way ----------
-   Ante: never overpaid. If the BB cannot make the ante exactly,
-   the dealer brokers an exchange with another player who has
-   small chips (exchangeForAnte), in parallel with the shuffle,
-   and the exact ante comes out after it.
-   Blind: an overpaying chip is left sitting in front of the seat
-   and no change is given at posting. The change is handed over
-   when the dealer collects: a folded blind at once
-   (collectFoldedBlind), the rest when the round closes
-   (collectFrontChips) or the pot is awarded (awardPot). If the
-   pot / other front bets cannot make the change, the dealer
-   brokers an exchange with a player who can break the chip.
-   Bet/call overpays are settled straight away. Every change
-   handover shows 「釣り」at the receiving seat and every exchange
-   shows 「両替中」at both seats; chips never fly silently.
+   Progression first: a bet, call or raise (post-draw first bet
+   included) that cannot be made exactly is made with a big chip
+   and a declared amount, pulling back any chips already in front
+   first (pushBetChips). Nobody exchanges on the spot and the
+   dealer does not hand change back mid-street. Change and
+   exchanges happen in the gaps: between hands (the BB blind +
+   ante exchange during the shuffle, colour-up), between streets
+   (collectFrontChips before the draw, including a folded SB/BB's
+   change), or netted into the pot award. Mid-street settlement
+   is only for what truly cannot wait. Every change handover
+   shows 「釣り」at the receiving seat and every exchange shows
+   「両替中」at both seats; chips never fly silently, and another
+   player's live bet pile is never broken up to make change.
    Breakdowns are real throughout: an exchange actually swaps
    denominations between the two players' piles. */
 function maskedPile(chips, maxDenomExclusive){
@@ -1910,21 +2028,44 @@ async function animateExchange(order, payer, givePile, found, opts){
   setChipLabel(partner, null);
   if (!o.keepPayerLabel) setChipLabel(payer, null);
 }
-/* Ante cannot be made exactly: break one of the BB's chips with
-   another player first, so the exact ante can come out. Runs in
-   parallel with the dealer's shuffle and finishes well before
-   the ante is collected just before pitching. */
-async function exchangeForAnte(order, bbP, ante){
+/* The BB blind + ante cannot both come out exact (e.g. only 500
+   chips at 100-200-300, where one 500 chip is exactly blind+ante
+   but cannot sit as two piles): break one of the BB's chips with
+   another player first, in the gap between hands and in parallel
+   with the dealer's shuffle, so blind and ante each come out as
+   their own exact pile -- never a big blind chip with change owed
+   plus a second pile for the ante on top of it. Only when nobody
+   at the table can break a chip does the BB post a big chip and
+   declare the amount, with the change settled in a later gap. */
+function canPostBlindAnte(chips, bb, ante){
+  const blindPile = exactPileFrom(chips, bb);
+  if (!blindPile) return false;
+  const rest = pileCopy(chips);
+  pileSubInto(rest, blindPile);
+  return !!exactPileFrom(rest, ante);
+}
+async function exchangeForBlindAnte(order, bbP, bb, ante){
+  if (canPostBlindAnte(bbP.chips, bb, ante)) return true;
   const candidates = [];
   CHIP_DENOMS_ASC.forEach(d => {
-    if (d > ante && (bbP.chips[d] || 0) > 0) candidates.push({[d]:1});
+    if (d > Math.min(bb, ante) && (bbP.chips[d] || 0) > 0)
+      candidates.push({[d]:1});
   });
-  const over = overpayPileFrom(bbP.chips, ante);
-  if (pileSum(over) > ante) candidates.push(over);
+  const over = overpayPileFrom(bbP.chips, bb + ante);
+  if (pileSum(over) > bb + ante) candidates.push(over);
+  const seen = new Set();
   for (const givePile of candidates){
+    const key = JSON.stringify(givePile);
+    if (seen.has(key)) continue;
+    seen.add(key);
     if (!pileContains(bbP.chips, givePile)) continue;
-    const found = planExchange(order, bbP, givePile, ante);
+    const found = planExchange(order, bbP, givePile, bb + ante);
     if (!found) continue;
+    if (splitPile(found.subsetPile, [bb, ante]).exchanged) continue;
+    const after = pileCopy(bbP.chips);
+    pileSubInto(after, givePile);
+    pileAddInto(after, found.smallPile);
+    if (!canPostBlindAnte(after, bb, ante)) continue;
     await animateExchange(order, bbP, givePile, found, {reason:"ante",
       apply:() => {
         pileSubInto(bbP.chips, givePile);
@@ -1936,6 +2077,8 @@ async function exchangeForAnte(order, bbP, ante){
   }
   return false;
 }
+const exchangeForAnte = (order, bbP, ante) =>
+  exchangeForBlindAnte(order, bbP, 0, ante);
 /* Hand the change over: 「釣り」at the receiving seat while the
    change pile travels from where the dealer took it (front pile,
    centre pot or exchange partner) to the player's stack. The
@@ -2001,14 +2144,15 @@ function partitionPool(pool, targets){
   }
   return null;
 }
-/* Resolve a deferred overpay (blind or bet/call/raise) while the
-   front pile stays where it is (round closing, pot award, or the
-   player physically needs the change to act): the front pile
-   becomes exact and the change goes back to the stack with the
-   「釣り」callout — out of the pot / other front bets if they can
-   make it, otherwise by dealer-brokered exchange. A second
-   deferred overpay of the same player stays out in front: the
-   retained front pile keeps its change portion too. */
+/* Resolve a deferred overpay (blind or bet/call/raise) in the gap
+   between streets / hands, while the front pile stays where it
+   is: the front pile becomes exact and the change goes back to
+   the stack with the 「釣り」callout — out of the player's own
+   front pile or the centre pot if they can make it, otherwise by
+   a dealer-brokered exchange shown in full. Another player's live
+   bet pile is never broken up or re-denominated to make change.
+   A second deferred overpay of the same player stays out in
+   front: the retained front pile keeps its change portion too. */
 async function resolveDeferredChangeExact(order, p, payment, opts){
   const o = opts || {};
   if (!payment || !payment.change || payment.stage === "settled"){
@@ -2020,31 +2164,20 @@ async function resolveDeferredChangeExact(order, p, payment, opts){
   const change = payment.change;
   const retained = (p.frontChips || 0) + pushedChange(p) - change;
   const fromFront = seatFrontPoint(p), fromCenter = centerPilePoint();
-  const others = (order || []).filter(q => q !== p &&
-    pileSum(q.frontPile) > 0 &&
-    (!unsettledPayments(q).length || q.nettedChangeTotal > 0));
   const attempts = [
     {source:"front", pool:pileCopy(p.frontPile),
-     targets:[change, retained], useCenter:false, useOthers:[]},
+     targets:[change, retained], useCenter:false},
     {source:"center",
      pool:pileMerge([p.frontPile, S.centerPile]),
      targets:[change, retained, S.centerPot],
-     useCenter:true, useOthers:[]},
-    {source:"other-bets",
-     pool:pileMerge([p.frontPile, S.centerPile]
-       .concat(others.map(q => q.frontPile))),
-     targets:[change, retained, S.centerPot]
-       .concat(others.map(q => pileSum(q.frontPile))),
-     useCenter:true, useOthers:others}
+     useCenter:true}
   ];
   for (const att of attempts){
-    if (att.source === "other-bets" && !others.length) continue;
     const piles = partitionPool(att.pool, att.targets);
     if (!piles) continue;
     const changePile = piles[0];
     p.frontPile = piles[1];
     if (att.useCenter) S.centerPile = piles[2];
-    att.useOthers.forEach((q, i) => q.frontPile = piles[3 + i]);
     payment.stage = "returning";
     S.changeInFlight += change;
     pileAddInto(S.changeInFlightPile, changePile);
@@ -2104,10 +2237,9 @@ const flyCards = (from, to, n, dur) =>
    Called when a betting round has closed and play continues
    (pre-draw action complete, before the draw), or to count and
    build a real main/side pot. It is never called just because a
-   winner has been decided. The one mid-round exception is a folded
-   blind, collected at once by collectFoldedBlind below. Deferred
-   overpays (blind and bet/call/raise alike) are settled first:
-   this collection is when the dealer hands the change over. */
+   winner has been decided. Deferred overpays (a folded blind's
+   change included) are settled first: this gap between streets
+   is when the dealer hands the change over, never mid-street. */
 async function collectFrontChips(order, reason){
   S.handOrder = order;
   let resolvedChange = false;
@@ -2146,17 +2278,26 @@ async function collectFrontChips(order, reason){
     layers:S.potLayers ? S.potLayers.slice() : null});
   return total;
 }
-/* SB/BB folds pre-draw: the dealer does not leave the blind sitting
-   in front of the folded seat until the round closes. The blind
-   chips are pulled into the centre pot immediately, in full view,
-   and the centre-pot display reflects them as they land; the pot
-   total does not change. Only the blind portion moves: any extra
-   the player had called/raised with stays in front until the round
-   closes, exactly like a player who calls/raises and remains.
-   If the blind was posted with an overpaying chip, this collection
-   is when the change is handed over: out of the pot / other front
-   bets if they can make it, otherwise the dealer brokers an
-   exchange with a player who can break the chip. */
+/* SB/BB folds pre-draw: a blind that can be separated from the
+   front pile as it sits is pulled into the centre pot at once, in
+   full view, and the centre-pot display reflects it as it lands;
+   the pot total does not change. Only the blind portion moves:
+   any extra the player had called/raised with stays in front
+   until the round closes. If separating the blind would need
+   change or an exchange, progression comes first and the whole
+   pile stays in front of the folded seat until pre-draw action
+   closes; the dealer then hands over the change in the gap
+   before the draw (collectFrontChips), or nets it into the award
+   if the hand ends by folds. */
+function foldedBlindNeedsSettlement(p){
+  const amt = Math.min(p.frontChips || 0,
+    (p.blindPosted || 0) - (p.blindCollected || 0));
+  if (!(amt > 0)) return false;
+  if (p.blindPayment && p.blindPayment.change &&
+      p.blindPayment.stage !== "settled") return true;
+  const rest = (p.frontChips || 0) - amt + pushedChange(p);
+  return splitPile(p.frontPile, [amt, rest]).exchanged;
+}
 async function collectFoldedBlind(p, order){
   const amt = Math.min(p.frontChips || 0,
     (p.blindPosted || 0) - (p.blindCollected || 0));
@@ -2164,41 +2305,14 @@ async function collectFoldedBlind(p, order){
   const payment = p.blindPayment;
   if (payment && payment.change && payment.stage !== "settled")
     return collectFoldedBlindWithChange(p, order, amt, payment);
-  // Take the blind out of chips already on the felt if they can
-  // be divided that way (own front pile, then with the centre
-  // pot, then with other front bets); only when no division
-  // works does the dealer exchange denominations.
+  // Only reached when the blind separates from the player's own
+  // front pile exactly as it sits; anything needing change or an
+  // exchange was deferred to the street gap by the caller.
   const rest = (p.frontChips || 0) - amt + pushedChange(p);
-  const others = (order || []).filter(q => q !== p &&
-    pileSum(q.frontPile) > 0 &&
-    (!unsettledPayments(q).length || q.nettedChangeTotal > 0));
-  let pile = null, exchanged = false;
-  const attempts = [
-    {pool:pileCopy(p.frontPile), targets:[amt, rest], useCenter:false, useOthers:[]},
-    {pool:pileMerge([p.frontPile, S.centerPile]),
-     targets:[amt, rest, S.centerPot], useCenter:true, useOthers:[]},
-    {pool:pileMerge([p.frontPile, S.centerPile]
-       .concat(others.map(q => q.frontPile))),
-     targets:[amt, rest, S.centerPot]
-       .concat(others.map(q => pileSum(q.frontPile))),
-     useCenter:true, useOthers:others}
-  ];
-  for (const att of attempts){
-    if (att.useOthers.length && !others.length) continue;
-    const piles = partitionPool(att.pool, att.targets);
-    if (!piles) continue;
-    pile = piles[0];
-    p.frontPile = piles[1];
-    if (att.useCenter) S.centerPile = piles[2];
-    att.useOthers.forEach((q, i) => q.frontPile = piles[3 + i]);
-    break;
-  }
-  if (!pile){
-    const split = splitPile(p.frontPile, [amt, rest]);
-    pile = split.piles[0];
-    p.frontPile = split.piles[1];
-    exchanged = split.exchanged;
-  }
+  const split = splitPile(p.frontPile, [amt, rest]);
+  const pile = split.piles[0];
+  p.frontPile = split.piles[1];
+  const exchanged = split.exchanged;
   const from = seatFrontPoint(p), dest = centerPilePoint();
   p.frontChips -= amt;
   p.blindCollected = (p.blindCollected || 0) + amt;
@@ -2230,31 +2344,20 @@ async function collectFoldedBlindWithChange(p, order, amt, payment){
   const change = payment.change;
   const retained = (p.frontChips || 0) - amt + pushedChange(p) - change;
   const fromFront = seatFrontPoint(p), fromCenter = centerPilePoint();
-  const others = (order || []).filter(q => q !== p &&
-    pileSum(q.frontPile) > 0 &&
-    (!unsettledPayments(q).length || q.nettedChangeTotal > 0));
   const attempts = [
     {source:"front", pool:pileCopy(p.frontPile),
-     targets:[change, retained, amt], useCenter:false, useOthers:[]},
+     targets:[change, retained, amt], useCenter:false},
     {source:"center", pool:pileMerge([p.frontPile, S.centerPile]),
      targets:[change, retained, S.centerPot + amt],
-     useCenter:true, useOthers:[]},
-    {source:"other-bets",
-     pool:pileMerge([p.frontPile, S.centerPile]
-       .concat(others.map(q => q.frontPile))),
-     targets:[change, retained, S.centerPot + amt]
-       .concat(others.map(q => pileSum(q.frontPile))),
-     useCenter:true, useOthers:others}
+     useCenter:true}
   ];
   for (const att of attempts){
-    if (att.source === "other-bets" && !others.length) continue;
     const piles = partitionPool(att.pool, att.targets);
     if (!piles) continue;
     const changePile = piles[0];
     p.frontPile = piles[1];
     if (att.useCenter) S.centerPile = piles[2];
     else pileAddInto(S.centerPile, piles[2]);
-    att.useOthers.forEach((q, i) => q.frontPile = piles[3 + i]);
     p.frontChips -= amt;
     p.blindCollected = (p.blindCollected || 0) + amt;
     S.centerPot += amt;
@@ -2993,8 +3096,16 @@ function seatStatusText(pl){
   }
   return st;
 }
+let _lastStatusRenderReal = 0;
 function renderStatus(){
   if (!S.started) return;
+  if (catchUp){
+    // the clock bar still moves during the replay, just not on
+    // every simulated step
+    const nowReal = performance.now();
+    if (nowReal - _lastStatusRenderReal < 200) return;
+    _lastStatusRenderReal = nowReal;
+  }
   const [sb, bb, ante] = curBlinds();
   const [nsb, nbb, nante] = blindsAt(S.level + 1);
   if (S.ftPhoto){
@@ -3166,6 +3277,7 @@ function clampBetBadges(){
   });
 }
 function renderSeats(){
+  if (catchUp) return; // replaying an absence: state only, no DOM churn
   const table = tableById(S.heroTableId);
   const box = $("seats"); box.innerHTML = "";
   const betLayer = $("betLayer"); if (betLayer) betLayer.innerHTML = "";
@@ -3364,7 +3476,8 @@ function updateAwayUI(){
     badge.textContent = S.heroAway ? "離席中" : "次ハンドから復帰";
   }
 }
-function setHeroAway(on){
+function setHeroAway(on, force){
+  if (catchUp && !force) return; // no seat changes mid-replay
   if (!S.started || S.ended || S.heroAway === on) return;
   S.heroAway = on;
   if (on){
@@ -3510,6 +3623,7 @@ function heroPrePatEligible(){
     S.actingId !== 0);
 }
 function updatePreActionUI(){
+  if (catchUp) return;
   const foldBtn = $("preFoldBtn"), patBtn = $("prePatBtn");
   if (!foldBtn && !patBtn) return;
   // a bet/raise landing while check/fold is selected does not
@@ -3599,6 +3713,7 @@ function bindPreActionButtons(){
   }
 }
 function renderHeroCards(selectable){
+  if (catchUp) return;
   const box = $("heroCards"); box.innerHTML = "";
   const h = hero();
   // Away from the table, the hand is dealt but never shown: the
@@ -3685,6 +3800,7 @@ function fitWaitBox(wb){
   }
 }
 function setWaitMsg(big, small){
+  if (catchUp) return;
   const box = $("actions"); box.innerHTML = "";
   // the action row keeps its fixed place with disabled placeholders
   // while waiting; pre-selections are NOT here any more — they live
@@ -3775,6 +3891,7 @@ function beginHeroClock(onExpire){
   c.timer = setInterval(() => {
     if (S.heroClock !== c){ clearInterval(c.timer); return; }
     if (S.ended){ endHeroClock(); return; }
+    if (!TEST && document.hidden && !catchUp) return;
     const now = vnow();
     if (!c.deadline){
       if (now < c.callAt) return; // grace period: nothing happens
@@ -3800,8 +3917,9 @@ function heroDecision(ctx){
     // (actingId is already the hero in the betting round) and the
     // normal チェック/コール/ベット buttons take the action row
     updatePreActionUI();
-    if (S.heroAwayHand){
-      // away from the seat: auto-fold every decision, even where
+    if (S.heroAwayHand || catchUp){
+      // away from the seat (or replaying an absence): auto-fold
+      // every decision, even where
       // a check is possible (BB facing only limps, post-draw
       // before a bet) — the hand is mucked, never checked through
       clearPreActions();
@@ -3967,7 +4085,7 @@ function heroDecision(ctx){
 function heroDrawDecision(){
   return new Promise(resolve => {
     updatePreActionUI(); // declaration turn: pre-action strip empties
-    if (S.heroAwayHand){
+    if (S.heroAwayHand || catchUp){
       // away at the declaration: the hand is mucked (null), unless
       // already all-in, in which case it stands pat and plays out
       clearPreActions();
@@ -4090,30 +4208,17 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
       await sleep(thinkMs(p, d.type, {raises, obvious, superObvious, big, bigBet, allin}));
       if (S.ended) return;
     }
-    // a deferred overpay stays in front with no change until
-    // collection / award — unless the player cannot physically
-    // put out this action without it, in which case the dealer
-    // hands the change over first (「釣り」at the seat)
-    const needAmt = d.type === "call" ? Math.min(toCall, p.stack)
-      : d.type === "raise"
-        ? Math.min(p.stack, Math.max(0, (d.to || 0) - p.betRound)) : 0;
-    if (needAmt > pileSum(p.chips)){
-      for (const payment of unsettledPayments(p)){
-        await resolveDeferredChangeExact(order, p, payment,
-          {restorePhase:phase === "pre" ? "プリドロー" : "ポストドロー"});
-        if (S.ended) return;
-        if (needAmt <= pileSum(p.chips)) break;
-      }
-    }
+    // No change is handed over before the action: chips already in
+    // front of the seat are pulled back and the new total goes out
+    // as one pile (pushBetChips), so a deferred overpay in front
+    // never blocks a call/raise and never needs settling first.
     // apply: chips put out stay in front of the seat for the whole
     // betting round; nothing is gathered into the centre here
     const frontBefore = p.frontChips || 0;
     let payment = null;
     const pushPayment = amt => {
-      payment = payFromStack(p, amt);
+      payment = pushBetChips(p, amt);
       p.contrib += payment.amount; S.pot += payment.amount;
-      p.frontChips = (p.frontChips || 0) + payment.amount;
-      pileAddInto(p.frontPile, payment.pile); // actual chips pushed forward
       markFrontChips(p);
       return payment.amount;
     };
@@ -4184,13 +4289,28 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
       amount:(p.frontChips || 0) - frontBefore, betRound:p.betRound,
       paidPile:payment ? pileCopy(payment.paidPile) : null,
       exactPile:payment ? pileCopy(payment.exactPile) : null,
+      pulledBackPile:payment ? pileCopy(payment.pulledBackPile) : null,
+      frontPileAfter:payment ? pileCopy(payment.frontPileAfter) : null,
       change:payment ? payment.change : 0,
       changePile:payment ? pileCopy(payment.changePile) : null});
-    // A folded blind is pulled into the centre immediately, while
-    // the dealer mucks the cards; it never waits for the round to
-    // close in front of the folded seat.
+    // A folded blind that can be pulled into the centre as it sits
+    // is pulled immediately, while the dealer mucks the cards.
+    // But progression comes first: if separating the blind would
+    // need change or an exchange (an overpaying blind chip), that
+    // settlement waits for the gap between streets -- the dealer
+    // hands the folded SB/BB their change when pre-draw action
+    // closes, before the draw (collectFrontChips), or nets it into
+    // the award if the hand ends by folds. The betting round is
+    // never stopped mid-street to make change.
+    const blindDefer = d.type === "fold" && phase === "pre" &&
+      ["SB", "BB", "BTN/SB"].includes(p.posLabel) &&
+      foldedBlindNeedsSettlement(p);
+    if (blindDefer)
+      chipTracePush("blind-fold-deferred", {playerId:p.id,
+        pos:p.posLabel, front:p.frontChips || 0,
+        change:p.blindPayment ? p.blindPayment.change : 0});
     const blindCollect = (d.type === "fold" && phase === "pre" &&
-      ["SB", "BB", "BTN/SB"].includes(p.posLabel))
+      ["SB", "BB", "BTN/SB"].includes(p.posLabel) && !blindDefer)
       ? collectFoldedBlind(p, order) : null;
     if (d.type === "fold" && (p.visHeld || 0) > 0){
       // Cards pushed forward, then the dealer mucks them — but the
@@ -4718,7 +4838,7 @@ function handleBust(p, rankAtBust){
     }
     if (toClose > 0) delay = clamp(delay, 15000, Math.max(15000, toClose - 90000));
     log(p.name + " バスト。リエントリー受付へ向かいました。");
-    setTimeout(() => {
+    sleep(delay).then(() => {
       if (S.ended || !p.pendingReentry) return;
       if (!regOpen()){ p.pendingReentry = false; log(p.name + " は締切のためリエントリーできませんでした。"); return; }
       p.pendingReentry = false; p.alive = true; giveStartingChips(p); p.reentries++;
@@ -4728,7 +4848,7 @@ function handleBust(p, rankAtBust){
       S.entryTimes.push(vnow());
       log(p.name + " リエントリー（" + p.reentries + "回目）。残り" + remaining() + "名。", "sys");
       renderSeats();
-    }, delay / SPEED);
+    });
   } else {
     p.alive = false; clearPlayerChips(p);
     log(p.name + " 脱落（" + rankAtBust + "位相当）。残り" + remaining() + "名。", "sys");
@@ -5373,8 +5493,8 @@ function startBalancePlan(plan){
     player.lastAction = moveDestLabel(plan, to) + "へ移動します";
     transits.push(tr);
     S.transits.push(tr);
-    if (from) setTimeout(() => moverLeaves(tr), Math.max(0, leaveAt - vnow()) / SPEED);
-    setTimeout(() => moverArrives(tr), Math.max(0, arriveAt - vnow()) / SPEED);
+    if (from) sleep(Math.max(0, leaveAt - vnow())).then(() => moverLeaves(tr));
+    sleep(Math.max(0, arriveAt - vnow())).then(() => moverArrives(tr));
     return tr;
   };
   for (const m of plan.moves) addTransit(m.p, m.from, m.to, false);
@@ -6020,11 +6140,12 @@ async function dealerShuffle(opts){
    the hand; if a blind folds, the dealer pulls that blind into
    the centre at once (collectFoldedBlind).
    A blind that cannot be made exactly is posted with the bigger
-   chip as-is and no change is given yet — the change comes at
-   collection. The ante is different: if the BB cannot make it
-   exactly, the dealer brokers an exchange with a player who has
-   small chips (「両替中」at both seats, still in parallel with the
-   shuffle) and the exact ante comes out after it. Returns what
+   chip as-is, the amount declared, and no change is given yet --
+   the change comes in the gap between streets. For the BB, if
+   blind + ante cannot both come out exact the dealer first
+   brokers an exchange with a player who has small chips
+   (「両替中」at both seats, in parallel with the shuffle, i.e. in
+   the gap between hands) so each pile is exact. Returns what
    the dealer must collect into the centre once the shuffle is
    done (collectAnteToCenter). */
 async function postBlindsAndAnte(order, sbP, bbP, sb, bb, ante, opts){
@@ -6061,6 +6182,10 @@ async function postBlindsAndAnte(order, sbP, bbP, sb, bb, ante, opts){
   };
   sbP.blindPosted = (await post(sbP, sb, "SB", false, "blind")).amount;
   await sleep(rf(160, 300)); if (S.ended) return null;
+  if (bbP.stack > bb + ante && !canPostBlindAnte(bbP.chips, bb, ante)){
+    await exchangeForBlindAnte(order, bbP, bb, ante);
+    if (S.ended) return null;
+  }
   bbP.blindPosted = (await post(bbP, bb, "BB", false, "blind")).amount;
   await sleep(rf(140, 260)); if (S.ended) return null;
   if (bbP.stack > ante && !exactPileFrom(bbP.chips, ante)){
@@ -6540,13 +6665,13 @@ function startSeatProcedure(p, dest){
   if (dest.id !== S.heroTableId)
     dest.nextHandAt = Math.max(dest.nextHandAt || 0, p.procedureUntil + 4000);
   showSeatProcedure(p);
-  setTimeout(() => {
+  sleep(receiptMs).then(() => {
     if (S.ended || p.procedureUntil !== until || p.tableId !== dest.id) return;
     p.procedureStage = "stack";
     p.lastAction = "初期スタック受取中…";
     showSeatProcedure(p);
-  }, receiptMs / SPEED);
-  setTimeout(() => {
+  });
+  sleep(ms).then(() => {
     if (S.ended || p.procedureUntil !== until) return;
     p.procedureUntil = 0; p.procedureStage = ""; p.entryProcedureDone = true;
     p.justSeated = false; // check-in done; the entry label lasts until the next hand
@@ -6570,7 +6695,7 @@ function startSeatProcedure(p, dest){
       }
     }
     renderSeats();
-  }, ms / SPEED);
+  });
   return entry;
 }
 /* Between hands at the hero's table: run every queued newcomer
@@ -6967,26 +7092,143 @@ function processDealerChanges(){
 
 /* ---------- level clock / break ---------- */
 function levelDurationMs(lv){ return S.struct.levelMin(lv) * 60000; }
+/* ---------- away catch-up ----------
+   Browsers throttle or suspend timers in a hidden page, so leaving
+   the browser open in the background used to advance the wall
+   clock while no action was taken internally and the level was
+   left behind. Now the absence is recorded when the page hides;
+   on return the simulated clock rewinds to that moment and the
+   whole absence replays at high speed with the hero away from
+   the seat (blinds/ante taken, hands auto-folded), other tables,
+   entries, balancing, levels and breaks all advancing, until
+   simulated time catches up with real time. A brief switch
+   (under 10s) needs no replay: timers kept up well enough. */
+function restartTickTimer(){
+  if (S.tickTimer) clearInterval(S.tickTimer);
+  S.tickTimer = setInterval(tick, catchUp ? 20 : (TEST ? 20 : 250));
+}
+function beginCatchUp(info){
+  if (!S.started || S.ended || catchUp || !info) return false;
+  const nowReal = performance.now();
+  const elapsedV = (nowReal - info.real) * SPEED;
+  if (elapsedV < 10000) return false;
+  const targetV = info.v + elapsedV;
+  // rewind to the moment the page was hidden, then run fast:
+  // about a second of replay per minute away, 1.5-6s in total
+  vStart = info.v; rStart = nowReal;
+  const targetRealMs = clamp(elapsedV / 60000 * 1000, 1500, 6000);
+  curSpeed = Math.max(SPEED, elapsedV / targetRealMs);
+  catchUp = {targetV, startV:info.v, elapsedV,
+    prevHeroAway:S.heroAway, timer:null};
+  S.catchUp = catchUp;
+  S.lastAwayMin = Math.round(elapsedV / 60000);
+  // the hero was away from the seat for the whole absence
+  if (!S.heroAway) setHeroAway(true, true);
+  else if (S.heroHandActive && hero().inHand && !hero().folded)
+    S.heroAwayHand = true;
+  clearPreActions();
+  S.phase = "不在中の進行を再現しています…";
+  $("phaseMsgText").textContent = S.phase;
+  const box = $("actions");
+  if (box) box.innerHTML = '<div class="act-row">' +
+    '<button type="button" class="act-btn danger" disabled>フォールド</button>' +
+    '<button type="button" class="act-btn primary" disabled>コール</button></div>' +
+    '<div class="raise-box wait-box"><div class="big">不在中の進行を再現しています…</div>' +
+    '<div class="small">約' + S.lastAwayMin + '分間、離席中としてブラインド／アンティが引かれ、' +
+    '他卓・レベルも進みます</div></div>';
+  renderStatus();
+  restartTickTimer();
+  catchUp.timer = setInterval(() => {
+    if (!catchUp) return;
+    tick();
+    if (S.ended || vnow() >= catchUp.targetV) endCatchUp();
+  }, 50);
+  return true;
+}
+function endCatchUp(){
+  if (!catchUp) return;
+  const c = catchUp;
+  catchUp = null; S.catchUp = null;
+  if (c.timer) clearInterval(c.timer);
+  // back to real time at the simulated moment we reached
+  const nowV = vnow();
+  vStart = nowV; rStart = performance.now(); curSpeed = SPEED;
+  lastTickReal = performance.now(); lastTickV = nowV;
+  if (!S.ended){
+    restartTickTimer();
+    // back at the seat unless already away before the absence;
+    // a hand in progress stays folded (heroAwayHand latch)
+    if (!c.prevHeroAway && S.heroAway) setHeroAway(false, true);
+    const [sb, bb, ante] = curBlinds();
+    setPhase(S.onBreak ? "ブレイク中" : "不在中の進行を反映しました");
+    setWaitMsg("不在中の進行を反映しました",
+      "約" + Math.max(1, Math.round(c.elapsedV / 60000)) + "分間離席中として進行し、現在 Lv" +
+      S.level + "（" + fmt(sb) + "-" + fmt(bb) + "／アンティ" + fmt(ante) +
+      "）、あなたのスタックは " + fmt(hero().stack) + " です" +
+      (S.heroAwayHand && S.heroHandActive ? "。このハンドはフォールド済みで、次のハンドから復帰します" : ""));
+    renderSeats(); renderHeroCards(false); renderStatus(); renderPot();
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (TEST || !S.started || S.ended) return;
+  if (document.hidden){
+    if (!awayInfo && !catchUp)
+      awayInfo = {real:performance.now(), v:vnow()};
+  } else if (awayInfo){
+    const info = awayInfo; awayInfo = null;
+    beginCatchUp(info);
+  }
+});
+window.addEventListener("pagehide", () => {
+  if (TEST || !S.started || S.ended) return;
+  if (!awayInfo && !catchUp)
+    awayInfo = {real:performance.now(), v:vnow()};
+});
+window.addEventListener("pageshow", () => {
+  if (TEST || !S.started || S.ended || document.hidden) return;
+  if (awayInfo){
+    const info = awayInfo; awayInfo = null;
+    beginCatchUp(info);
+  }
+});
 function tick(){
   if (!S.started || S.ended) return;
+  const nowReal = performance.now();
+  if (!TEST && document.hidden && !catchUp){
+    // timers are throttled while hidden; record the absence and
+    // replay it on return instead of advancing time alone
+    if (!awayInfo) awayInfo = {real:nowReal, v:vnow()};
+    return;
+  }
+  if (!TEST && !catchUp && !awayInfo && lastTickReal &&
+      nowReal - lastTickReal > 15000){
+    // timers were suspended without a visibility change (device
+    // sleep): replay from the last tick that actually ran
+    beginCatchUp({real:lastTickReal, v:lastTickV});
+    return;
+  }
+  lastTickReal = nowReal; lastTickV = vnow();
   if (S.preStart){ renderStatus(); renderPot(); return; }
   if (S.ftPhoto){ renderStatus(); return; } // clock stopped, game paused
   const now = vnow();
   processEntries();
   processPendingSeats();
   processDealerChanges();
-  if (!S.onBreak && !S.pendingBreak && now >= S.levelEndAt){
+  // advance through every level that has elapsed, keeping the
+  // schedule anchored (levelEndAt += duration, never reset to
+  // now + duration, which used to swallow whole levels)
+  while (!S.onBreak && !S.pendingBreak && now >= S.levelEndAt){
     const finished = S.level;
     S.level++;
     if (S.struct.breaksAfter.includes(finished)){
       S.pendingBreak = true; // starts after current hero hand
       log("Lv" + finished + " 終了。進行中のハンドが終わり次第ブレイクに入ります。", "sys");
-    } else {
-      S.levelEndAt = now + levelDurationMs(S.level);
-      const [sb, bb, ante] = curBlinds();
-      log("レベルアップ：Lv" + S.level + "（" + fmt(sb) + "-" + fmt(bb) + "／アンティ" + fmt(ante) + "）。次のハンドから適用。", "sys");
-      if (S.level === S.struct.regClose + 1) log("レジストレーション締切。リエントリーはできません。", "sys");
+      break;
     }
+    S.levelEndAt += levelDurationMs(S.level);
+    const [sb, bb, ante] = curBlinds();
+    log("レベルアップ：Lv" + S.level + "（" + fmt(sb) + "-" + fmt(bb) + "／アンティ" + fmt(ante) + "）。次のハンドから適用。", "sys");
+    if (S.level === S.struct.regClose + 1) log("レジストレーション締切。リエントリーはできません。", "sys");
   }
   // Background tables stop once the FT bubble is reached (8 left,
   // registration closed): from there hand-for-hand synchronises
@@ -7489,6 +7731,8 @@ function startTournament(){
   }));
   if (S.tables.some(t => !t.started)) S.stats.waitingOpened++;
   S.heroTableId = 0;
+  catchUp = null; S.catchUp = null; awayInfo = null; curSpeed = SPEED;
+  lastTickReal = 0; lastTickV = 0;
   rStart = performance.now(); vStart = -10000; S.startV = 0;
   // the waiting table's clock starts with the countdown
   S.tables.forEach(t => { if (!t.started) t.waitingSince = vnow(); });
@@ -7519,7 +7763,7 @@ function startTournament(){
   setPhase("トーナメント開始まで 10秒");
   setWaitMsg("開始まで 10秒", "着席済み。ディーラーはデックを準備して待っています…");
   renderSeats(); renderHeroCards(false);
-  S.tickTimer = setInterval(tick, TEST ? 20 : 250);
+  restartTickTimer();
   runCountdown(++S.countdownToken);
 }
 /* Start countdown: players seated, dealer waiting with the deck
@@ -7550,7 +7794,7 @@ $("startBtn").addEventListener("click", startTournament);
 $("againBtn").addEventListener("click", () => location.reload());
 $("awayBtn").addEventListener("click", () => setHeroAway(!S.heroAway));
 $("seatOutBtn").addEventListener("click", () => {
-  if (!S.started || S.ended) return;
+  if (!S.started || S.ended || catchUp) return;
   showModal("チップ放棄してシートアウトしますか？",
     "現在のスタック " + fmt(hero().stack) + " を放棄して終了します。結果画面を表示し、他卓の進行も止まります。一時的に席を離れるだけなら「離席」ボタンを使ってください。",
     [{label:"シートアウトする", cls:"danger", fn:() => finish("シートアウト", remaining())},
@@ -7562,6 +7806,7 @@ if (TEST){
   window.__simState = () => ({
     started:S.started, ended:S.ended, struct:S.struct ? S.struct.key : null,
     level:S.level, onBreak:S.onBreak, pendingBreak:S.pendingBreak,
+    catchUp:!!catchUp, lastAwayMin:S.lastAwayMin, curSpeed,
     levelMin:S.struct ? S.struct.levelMin(S.level) : null,
     breaksAfter:S.struct ? S.struct.breaksAfter : null,
     regClose:S.struct ? S.struct.regClose : null,
@@ -10075,6 +10320,46 @@ if (TEST){
         out.textContent += "CHIP MISMATCH " + st.chipTotal + " vs " + st.expectedChips + "\n";
     }, 40);
   }
+  /* away catch-up: replay `minutes` of absence from now */
+  window.__simulateAway = minutes => beginCatchUp({
+    real:performance.now() - minutes * 60000 / SPEED, v:vnow()});
+  /* pull-back payments: existing front chips are retrieved and the
+     new total goes out as one pile (test only) */
+  window.__chipPullbackSample = () => {
+    const mk = (stack, chips, front, frontPile, extra) =>
+      Object.assign({id:950, alive:true, stack, chips:pileCopy(chips),
+        frontChips:front, frontPile:pileCopy(frontPile),
+        anteFront:0, anteFrontPile:{}, pendingChange:null,
+        blindPayment:null, chipLabel:null}, extra || {});
+    const run = (pl, delta) => {
+      const payment = pushBetChips(pl, delta);
+      return {delta, target:payment.target,
+        pulledBackPile:payment.pulledBackPile,
+        frontPile:pileCopy(pl.frontPile), front:pl.frontChips,
+        change:payment.change,
+        pendingChange:pl.pendingChange ? pl.pendingChange.change : 0,
+        blindChange:pl.blindPayment ? pl.blindPayment.change : 0,
+        stack:pl.stack, chipsSum:pileSum(pl.chips),
+        pileOk:pileSum(pl.chips) === pl.stack - unsettledChange(pl) &&
+          pileSum(pl.frontPile) === pl.frontChips + pushedChange(pl)};
+    };
+    // SB 100 (one black) raises to 500 with no blacks left in stack
+    const sb = mk(29000, {500:2, 1000:3, 5000:5}, 100, {100:1});
+    // raise total 600 cannot be made: one 1,000 chip, declared 600
+    const big = mk(29000, {1000:29}, 100, {100:1});
+    // BB blind posted with a 500 chip (change 300 owed) raises to 500
+    const bb = mk(28800, {500:1, 1000:28}, 200, {500:1},
+      {blindPayment:{amount:200, paidPile:{500:1},
+        exactPile:{100:2}, changePile:{100:3}, change:300,
+        exact:false, stage:"pushed", kind:"blind"}});
+    // post-draw first bet 800 with only a 1,000 chip: declared 800
+    const bet = mk(29000, {1000:29}, 0, {});
+    // BB 200 calls a raise to 600 with only 1,000 chips behind
+    const call = mk(29000, {1000:29}, 200, {100:2});
+    return {sbRaise500:run(sb, 400), bigChip600:run(big, 500),
+      bbRaise500:run(bb, 300), firstBet800:run(bet, 800),
+      call600:run(call, 400)};
+  };
   /* physical chip system: starting pile, payments, change, split
      exchange, colour-up race, consolidation, chip units (test only) */
   window.__chipUnitSample = () => {
