@@ -379,25 +379,27 @@
   @media (prefers-reduced-motion:reduce){
     .backs .fwd.fresh,.betchips.fresh,#heroChips.fresh{animation:none}
   }
-  /* wide enough (with the name/pos sizes below) that
-     "Player 14♀" + "UTG+1" / BTN marker never ellipsize at 390px,
-     narrow/short enough that neighbouring boxes, the centre panel
-     and the hero seat never overlap at app-chrome table heights */
-  .seat{position:absolute;width:min(28.5%,118px);transform:translate(-50%,-50%);z-index:2;
-    background:rgba(244,241,232,.97);color:#1d2a22;border-radius:9px;padding:3px 5px 4px;
+  /* wide enough (with the name/pos sizes below) that the longest
+     combination -- "#7 Player 140♀" + "UTG+1" (three-digit player
+     number, female mark, longest position) -- never ellipsizes
+     at 390px, narrow/short enough that neighbouring boxes, the
+     centre panel and the hero seat never overlap at app-chrome
+     table heights */
+  .seat{position:absolute;width:min(29%,120px);transform:translate(-50%,-50%);z-index:2;
+    background:rgba(244,241,232,.97);color:#1d2a22;border-radius:9px;padding:3px 4px 4px;
     border:2px solid transparent;box-shadow:0 3px 9px rgba(0,0,0,.25)}
   .seat.acting{border-color:var(--gold2);box-shadow:0 0 0 3px rgba(224,192,106,.75),0 3px 9px rgba(0,0,0,.3)}
   .seat.folded{opacity:.42}
-  .seat .nm{font-weight:700;font-size:9.5px;line-height:1.3;display:flex;justify-content:space-between;align-items:center;gap:3px;white-space:nowrap;min-width:0}
+  .seat .nm{font-weight:700;font-size:8.7px;letter-spacing:-.03em;line-height:1.3;display:flex;justify-content:space-between;align-items:center;gap:2px;white-space:nowrap;min-width:0}
   .seat .nm>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
-  .seat .female{color:#b03a2e;font-size:8.5px;font-weight:800;margin-left:1px}
-  .seat .pos{color:#8a5a12;font-size:9px;font-weight:800;letter-spacing:.01em;flex:none}
+  .seat .female{color:#b03a2e;font-size:8px;font-weight:800;margin-left:0}
+  .seat .pos{color:#8a5a12;font-size:8.4px;font-weight:800;letter-spacing:-.02em;flex:none}
   .marker{display:inline-block;border-radius:999px;padding:0 4px;font-size:8.5px;font-weight:800;line-height:1.55;vertical-align:1px}
   .marker.blind{background:#1d2a22;color:#e8cd7d}
   /* fixed seat numbers 1-7: every seat keeps its number and its
      place on the felt whatever the table size; an unoccupied seat
      is drawn as an empty seat, never collapsed away */
-  .seat .seat-no{color:#8a7a4a;font-size:8.5px;font-weight:800;margin-right:2px}
+  .seat .seat-no{color:#8a7a4a;font-size:8px;font-weight:800;margin-right:1px}
   .seat.empty-seat{background:rgba(20,38,28,.45);border:1.5px dashed rgba(224,192,106,.4);
     box-shadow:none;color:#b9c4b2;text-align:center;padding:7px 5px 8px}
   .seat.empty-seat .seat-no{color:#cdbd8d;font-size:10px;margin-right:3px}
@@ -709,7 +711,7 @@
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-23-allin-marker-clear-of-hand</p>
+    <p class="build-tag">build 2026-12-23-seating-balance-shortstack-sizing</p>
 
   </section>
 
@@ -1103,7 +1105,7 @@ const S = {
     drawNormal:0, drawCaseA:0, drawCaseB:0, drawCaseC:0, drawReshuffles:0, drawBurns:0,
     chipChanges:0, chipExchanges:0, colorUps:0},
   entryTimes:[], imbalanceSince:0, balanceLog:[], transits:[], balanceTrace:[], moveSeq:0,
-  entrySchedule:[], entryPlan:null, heroHandActive:false, dealerLog:[], heroDealerGreetPending:false,
+  entrySchedule:[], entryPlan:null, heroHandActive:false, heroJoinWaitUntil:0, dealerLog:[], heroDealerGreetPending:false,
   handNo:0, heroHands:0, heroMaxStack:START_STACK,
   pot:0, phase:"", actingId:-1,
   // hero clock: null unless the hero is on a manual decision;
@@ -1143,6 +1145,30 @@ const alivePlayers = () => S.players.filter(p => p.alive);
 const remaining = () => alivePlayers().length;
 const totalChips = () => S.players.reduce((a,p) => a + (p.alive || p.pendingReentry ? p.stack : 0), 0);
 const curBlinds = () => blindsAt(S.level);
+/* Open / raise sizing follows the effective depth, live-style:
+   deep early (average stack 80BB+) opens are about 3BB; as the
+   blinds rise and the average stack shallows, opens shrink
+   toward 2.2-2.5BB instead of staying at a fixed 3BB that would
+   commit a growing share of every stack. The curve is keyed to
+   the average stack in BB, so it moves with the tournament, not
+   with the level number alone. */
+function avgStackBB(){
+  const alive = alivePlayers();
+  if (!alive.length) return 100;
+  return alive.reduce((a, p) => a + p.stack, 0) / alive.length / curBlinds()[1];
+}
+function openBaseBB(){
+  const avg = avgStackBB();
+  const pts = [[10, 2.2], [16, 2.32], [24, 2.48], [35, 2.68], [55, 2.9], [85, 3.05]];
+  if (avg <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++){
+    if (avg <= pts[i][0]){
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+      return y0 + (y1 - y0) * (avg - x0) / (x1 - x0);
+    }
+  }
+  return pts[pts.length - 1][1];
+}
 const regOpen = () => S.struct && S.level <= S.struct.regClose && !S.ended;
 function log(){ /* no on-screen history: like real play, you remember it yourself */ }
 /* Shrink a centre message's font (in 0.5px steps) until the whole
@@ -1595,13 +1621,23 @@ function normalizeRaiseAmount(value, minTo, maxTo){
   if (value >= maxTo) return maxTo; // all-in is always exact
   return clamp(roundToChipUnit(value), minTo, maxTo);
 }
-/* hero raise default: 3x the bet/raise faced, every time, clamped
-   to the minimum raise / all-in and rounded to the chip unit.
-   A pre-draw open (no raise yet, BB option included) defaults to
-   3BB; with no bet faced post-draw, keep the usual first-bet sizing. */
+/* hero raise default, matched to the depth like the CPU sizing:
+   a pre-draw open defaults to the depth-based open size (about
+   3BB deep, 2.2-2.5BB once the average stack is shallow),
+   snapped to the nearest preset so the preset row shows it
+   selected; facing a raise, the default multiple shrinks the
+   same way (3x deep, 2.5x shallow, 2.2x very shallow). The
+   preset choices themselves are unchanged. With no bet faced
+   post-draw, keep the usual first-bet sizing. */
 function heroRaiseDefault(ctx, minTo, maxTo){
   let raw;
-  if (ctx.phase === "pre" && !ctx.raises) raw = curBlinds()[1] * 3;
+  const snap = (v, options) => options.reduce((best, o) =>
+    Math.abs(o - v) < Math.abs(best - v) ? o : best, options[0]);
+  if (ctx.phase === "pre" && !ctx.raises)
+    raw = curBlinds()[1] * snap(openBaseBB(), [2, 2.2, 2.5, 3, 3.5, 4]);
+  else if (ctx.currentBet > 0 && ctx.phase === "pre")
+    raw = ctx.currentBet * snap(avgStackBB() >= 45 ? 3
+      : avgStackBB() >= 22 ? 2.5 : 2.2, [2, 2.2, 2.5, 3, 3.5, 4]);
   else if (ctx.currentBet > 0) raw = ctx.currentBet * 3;
   else if (ctx.phase === "post")
     raw = potPresetAmount(0.5, S.pot, ctx.currentBet, ctx.toCall, minTo, maxTo);
@@ -3065,7 +3101,10 @@ function makePersonality(sk){
     : sk === "mid"
     ? (fpRoll < 0.55 ? rf(.8, 1.15) : fpRoll < 0.85 ? rf(1.2, 1.9) : rf(2.0, 3.2))
     : (fpRoll < 0.35 ? rf(.9, 1.3) : fpRoll < 0.75 ? rf(1.4, 2.3) : rf(2.4, 4.0));
-  return { loose, aggro, station, bluff, foldPace,
+  // stable sizing habit: some players always open a touch
+  // bigger, some a touch smaller, at every depth
+  const sizeBias = rf(-0.18, 0.22) + aggro * 0.06;
+  return { loose, aggro, station, bluff, foldPace, sizeBias,
     slow: sk === "beginner" ? rf(1.15, 1.4) : sk === "mid" ? rf(.95, 1.15) : rf(.85, 1.0),
     gamble: rnd() };
 }
@@ -3074,6 +3113,7 @@ function persOf(p){
   return { loose: clamp(q.loose || 0, -1, 1), aggro: clamp(q.aggro || 0, -1, 1),
     station: clamp(q.station || 0, -1, 1),
     bluff: q.bluff != null ? q.bluff : 0.3, foldPace: q.foldPace || null,
+    sizeBias: q.sizeBias != null ? q.sizeBias : 0,
     slow: q.slow || 1, gamble: q.gamble != null ? q.gamble : 0.5 };
 }
 /* Hand-for-hand bubble tightness (8 left, FT is 7): everyone plays
@@ -3094,7 +3134,9 @@ function bubbleTight(p){
   else if (ratio < 1.25){ a = 5; c = 6.5; }    // mid
   else if (ratio < 1.8){ a = 3; c = 5; }       // biggish
   else { a = 1.8; c = 4.2; }                   // chip leader: pressure stays
-  if (stackBB < 4){ a *= 0.55; c *= 0.7; }     // desperate: blinds force action
+  if (stackBB < 4){ a *= 0.4; c *= 0.55; }     // desperate: blinds force action
+  else if (stackBB < 8){ a *= 0.65; c *= 0.75; }
+  else if (stackBB < 12){ a *= 0.85; c *= 0.9; }
   return {aggro:a, call:c};
 }
 function makePlayers(){
@@ -3286,9 +3328,40 @@ function aiPreDraw(p, ctx){
   const bub = bubbleTight(p);
   const g = gambleIntensity(p);
   const gHand = g > 0 && gambleEligible(p.cards, cls);
+  /* Short stacks resolve, they do not bleed out: with a BB ante of
+     1.5BB every orbit costs 3BB, so a short stack that only plays
+     the deep-stack ranges folds hand after hand and is blinded
+     down to a few BB, where it then has no fold equity left.
+     Live, the short stack widens its shove / re-shove / all-in
+     call ranges as the stack shrinks and doubles up or busts
+     within an orbit or two. shortAdj is that widening, in score
+     points, by total stack (behind + already posted): roughly
+     +5 at 15BB, +9 at 11BB, +13 at 8BB, +18 at 5BB and below,
+     a little less for passive types, a little more for aggressive
+     ones. It applies at every stage (not only in the
+     re-entry gamble window before registration closes). */
+  const totalBB = (p.stack + p.betRound) / bb;
+  const shortAdj = (totalBB <= 5 ? 18 : totalBB <= 8 ? 13
+    : totalBB <= 11 ? 9 : totalBB <= 15 ? 5 : totalBB <= 20 ? 2 : 0)
+    * clamp(0.85 + pers.aggro * 0.18, 0.65, 1.1);
   const toCall = ctx.toCall, curBB = ctx.currentBet / bb;
   const maxTo = p.betRound + p.stack;
   const sizeF = 1 + pers.aggro * 0.15 + pers.loose * 0.05; // aggressive sizes up
+  /* Depth-based sizing (openBaseBB): about 3BB deep, shrinking to
+     2.2-2.5BB as the average stack shallows, plus each player's
+     stable size habit and a little jitter. Re-raises shrink the
+     same way: a 3bet that is 3.7-4.3x out of position deep is
+     about 2.7-3.1x once stacks are shallow. */
+  const avgBB = avgStackBB();
+  const openBB = extra => clamp(openBaseBB() + (extra || 0)
+    + pers.sizeBias + pers.aggro * 0.1 + rf(-0.07, 0.1), 2.05, 3.7);
+  const threeBetMult = ip => {
+    const t = clamp((avgBB - 14) / 40, 0, 1); // 0 shallow .. 1 deep
+    return ip ? rf(2.25, 2.55) + t * rf(0.5, 0.75)
+              : rf(2.7, 3.1) + t * rf(0.9, 1.2);
+  };
+  const fourBetMult = () => rf(2.0, 2.35)
+    + clamp((avgBB - 14) / 40, 0, 1) * rf(0.2, 0.45);
   const raiseTo = target => {
     let to = normalizeRaiseAmount(target,
       Math.min(maxTo, ctx.currentBet + ctx.minRaiseInc), maxTo);
@@ -3309,21 +3382,35 @@ function aiPreDraw(p, ctx){
     // plays by the normal criteria below.
     if (ctx.bbAway && ctx.activeCount === 2 &&
         (ctx.posCat === "SB" || ctx.posLabel === "BTN/SB"))
-      return raiseTo(bb * rf(2.7, 3.4) * sizeF);
+      return totalBB <= 12 ? {type:"raise", to:maxTo}
+        : raiseTo(bb * openBB());
     const openTh = ({UTG:78, MP:74, HJ:72, CO:66, BTN:54, SB:54, BB:62}[ctx.posCat] ?? 70)
       - pers.aggro * 2 + bub.aggro; // aggressive opens wider; bubble: much tighter
     if (toCall === 0){ // BB option / checked to
       if (gHand && eff >= openTh - 20 * g) return {type:"raise", to:maxTo}; // re-entry gamble jam
+      // short BB over limpers jams its playable range instead of
+      // raising small and folding to a re-shove
+      if (totalBB <= 15 && eff >= openTh - 4 - shortAdj)
+        return {type:"raise", to:maxTo};
       if (eff >= openTh - 4 && rnd() < clamp(0.75 + pers.aggro * 0.22, 0.3, 0.97))
-        return raiseTo(bb * rf(2.8, 3.6) * sizeF);
+        return raiseTo(bb * openBB(clamp(avgBB / 130, 0.12, 0.45)));
       return {type:"check"};
     }
     if (gHand && eff >= openTh - 20 * g) return {type:"raise", to:maxTo}; // open-jam for a re-entry
-    if (stackBB <= 13 && eff >= 68 - pers.aggro * 3.5 + bub.aggro) return {type:"raise", to:maxTo}; // short-stack shove
+    // short-stack open-shove: the range widens as the stack
+    // shrinks (shortAdj), by position through openTh
+    if (totalBB <= 15 && eff >= openTh - shortAdj)
+      return {type:"raise", to:maxTo};
     if (eff >= openTh){
-      if (stackBB <= 20 && eff >= 82 && rnd() < clamp(0.5 + pers.aggro * 0.3, 0.1, 0.85))
+      if (totalBB <= 20 && eff >= 82 && rnd() < clamp(0.5 + pers.aggro * 0.3, 0.1, 0.85))
         return {type:"raise", to:maxTo};
-      return raiseTo(bb * rf(2.7, 3.4) * sizeF); // open ~3BB, bigger for aggressive
+      // 16-20BB opens are shoves a good part of the time too:
+      // opening small and folding to a 3bet burns too much of
+      // the stack to be the default line
+      if (totalBB <= 20 && rnd() < clamp((21 - totalBB) / 12, 0.15, 0.55)
+          + Math.max(0, pers.aggro) * 0.15)
+        return {type:"raise", to:maxTo};
+      return raiseTo(bb * openBB());
     }
     if (ctx.posCat === "SB" && eff >= 48 - pers.station * 3){
       // limp: passive / beginner / station habit; aggressive SBs raise or fold
@@ -3336,7 +3423,10 @@ function aiPreDraw(p, ctx){
   if (ctx.raises === 1){ // vs open
     if (gHand && eff >= 72 - 18 * g) return {type:"raise", to:maxTo}; // 3bet-jam, wider than usual
     const ip = ["BTN","CO","HJ"].includes(ctx.posCat);
-    const threeBetTh = (p.skill === "beginner" ? 86 : 82) - pers.aggro * 5.5 + bub.aggro;
+    // a short stack re-shoves over an open with a range that
+    // widens as it shrinks, instead of folding down to nothing
+    const threeBetTh = (p.skill === "beginner" ? 86 : 82) - pers.aggro * 5.5
+      + bub.aggro - shortAdj * 0.95;
     // Passive players just call with part of their 3bet range --
     // except in the SB, which never cold-calls an open: 3bet or
     // fold, with no passive call-back of the 3bet range either.
@@ -3344,13 +3434,14 @@ function aiPreDraw(p, ctx){
       && rnd() < (-pers.aggro) * 0.4;
     if (eff >= threeBetTh && !passiveCall){
       if (stackBB <= 22) return {type:"raise", to:maxTo};
-      return raiseTo(ctx.currentBet * (ip ? rf(2.8, 3.3) : rf(3.7, 4.3)) * (1 + pers.aggro * 0.13));
+      return raiseTo(ctx.currentBet * threeBetMult(ip) * (1 + pers.aggro * 0.1));
     }
     // light 3bet: aggressive types re-raise playable draws / weak pats
-    if (pers.aggro > 0.35 && eff >= 68 + bub.aggro && cls.type !== "pat"
-        && rnd() < (pers.aggro - 0.3) * 0.3 * (S.handForHand ? 0.25 : 1)){
+    if (pers.aggro > 0.35 && eff >= 68 + bub.aggro - shortAdj * 0.5 && cls.type !== "pat"
+        && rnd() < ((pers.aggro - 0.3) * 0.3 + shortAdj * 0.012)
+          * (S.handForHand ? 0.25 : 1)){
       if (stackBB <= 22) return {type:"raise", to:maxTo};
-      return raiseTo(ctx.currentBet * (ip ? rf(2.8, 3.3) : rf(3.7, 4.3)) * (1 + pers.aggro * 0.13));
+      return raiseTo(ctx.currentBet * threeBetMult(ip) * (1 + pers.aggro * 0.1));
     }
     if (ctx.posCat === "BB"){
       // JOPT-style BB defense: call wide vs an open (mid/beginner wider,
@@ -3366,19 +3457,33 @@ function aiPreDraw(p, ctx){
         (cls.type === "draw2" && keepRanks.some(r => r <= 3));
       let th = (p.skill === "strong" ? 55 : p.skill === "mid" ? 51 : 47)
         + (p.female ? 1 : 0) - pers.station * 4 - pers.loose * 2.5 + bub.call;
-      if (stackBB < 30) th += clamp((30 - stackBB) * 0.35, 0, 7); // shallow: defend less
+      // 16-30BB defends a little less (no room to play post-draw);
+      // at 15BB and below the defence turns into a re-shove range
+      // that widens as the stack shrinks -- the ante is already in
+      // and folding the BB orbit after orbit is how a short stack
+      // dies without ever seeing a showdown
+      if (totalBB >= 16 && totalBB < 30) th += clamp((30 - totalBB) * 0.3, 0, 4.5);
       if (curBB > 3.6) th += (curBB - 3.6) * 4;                    // big open: defend less
       if (curBB < 2.6) th -= 2;                                    // small open: defend more
       th += ctx.raiserLate ? -2.5 : 1.5;                           // late opener: defend more
       if (ctx.activeCount >= 4) th += 2;                           // caller already in
-      if (!drawable) th = Math.max(th, 60 - Math.max(0, pers.station) * 3); // trash stays folded
-      return callOrFold(th);
+      if (!drawable) th = Math.max(th, 60 - Math.max(0, pers.station) * 3
+        - shortAdj * 0.4); // trash stays folded, desperate trash less so
+      if (totalBB <= 15 && drawable && eff >= th + 7 - shortAdj)
+        return {type:"raise", to:maxTo}; // BB re-shove
+      if (totalBB <= 8 && eff >= th - shortAdj * 0.5)
+        return {type:"raise", to:maxTo}; // desperate BB: jam or fold, no flat
+      return callOrFold(th - shortAdj * 0.35);
     }
     if (ctx.posCat === "SB") return {type:"fold"}; // SB vs open: 3bet or fold, never a cold call
     const callTh = ({BTN:68, CO:72, HJ:74, MP:76, UTG:76}[ctx.posCat] ?? 72)
       - pers.station * 3.8 - pers.loose * 2 + bub.call;
-    if (curBB > 5) return callOrFold(callTh + 8); // oversized open
-    return callOrFold(callTh);
+    if (curBB > 5) return callOrFold(callTh + 8 - shortAdj * 0.6); // oversized open
+    // a short stack does not flat an open and then fold the draw:
+    // playable hands at 11BB and below go in over the top
+    if (totalBB <= 11 && eff >= callTh - shortAdj * 0.7)
+      return {type:"raise", to:maxTo};
+    return callOrFold(callTh - shortAdj * 0.4);
   }
   if (ctx.raises === 2){ // vs 3bet
     if (gHand && eff >= 70 - 16 * g) return toCall >= p.stack * 0.7 ? {type:"call"} : {type:"raise", to:maxTo};
@@ -3393,10 +3498,13 @@ function aiPreDraw(p, ctx){
       const jamBB = p.skill === "beginner" ? 50 : 40;
       if (stackBB <= jamBB) return {type:"raise", to:maxTo};
       if (p.skill === "beginner" && rnd() < 0.02) return {type:"raise", to:maxTo};
-      return raiseTo(ctx.currentBet * rf(2.2, 2.8) * (1 + pers.aggro * 0.11));
+      return raiseTo(ctx.currentBet * fourBetMult() * (1 + pers.aggro * 0.09));
     }
-    if (eff >= 81 - pers.station * 3 + bub.call) return callOrFold(81 - pers.station * 3 + bub.call); // 8-low draw call
-    if (p.skill === "beginner" && eff >= 72
+    if (eff >= 81 - pers.station * 3 + bub.call - shortAdj * 0.8)
+      return totalBB <= 15 && toCall < p.stack * 0.7
+        ? {type:"raise", to:maxTo} // short opener goes with it
+        : callOrFold(81 - pers.station * 3 + bub.call - shortAdj * 0.8);
+    if (p.skill === "beginner" && eff >= 72 - shortAdj * 0.5
         && rnd() < .45 * clamp(0.6 + pers.station * 0.5, 0.2, 1.2))
       return {type:"call"}; // mistake: 9-draw/T-pat vs 3bet (stations more)
     return {type:"fold"};
@@ -3411,12 +3519,22 @@ function aiPreDraw(p, ctx){
   if (isPat && ev.ranks[0] <= 8 && toCall < p.stack
       && rnd() < clamp(0.4 + pers.aggro * 0.35, 0.05, 0.85) * (S.handForHand ? 0.4 : 1)){
     if (stackBB <= 40) return {type:"raise", to:maxTo};
-    return raiseTo(ctx.currentBet * rf(2.2, 2.6) * (1 + pers.aggro * 0.11));
+    return raiseTo(ctx.currentBet * fourBetMult() * (1 + pers.aggro * 0.09));
   }
   if (isPat && (ev.ranks[0] <= 8 || (ev.ranks[0] === 9 && ev.ranks[1] <= 6))
       && eff >= 72 + bub.call) return {type:"call"};
   if (isPat && ev.ranks[0] === 9 && ev.ranks[1] === 7 && ctx.raiserLate
       && eff >= 76 + bub.call) return {type:"call"};
+  /* Short-stack all-in call: the deep-stack line (96-low pat or
+     better, draws fold) is far too tight once the stack is short
+     and the pot already holds the ante and blinds -- folding a
+     9-low draw or a T-low pat to a shove at 6BB just guarantees
+     blinding out. The calling range widens with shortAdj and
+     includes 1-card draws and weak pats. */
+  if (totalBB <= 15 && eff >= 76 - shortAdj + bub.call
+      && (cls.type === "draw1" || cls.type === "draw2"
+        || (isPat && ev.ranks[0] <= 11)))
+    return {type:"call"};
   if (p.skill === "beginner" && eff >= 80
       && rnd() < clamp(.3 + pers.station * .25, .05, .6) * (S.handForHand ? 0.3 : 1))
     return {type:"call"}; // mistake (stations more)
@@ -3529,7 +3647,10 @@ function aiPostDraw(p, ctx){
     let bf = Math.min(.55, .03 + pers.bluff * (0.85 + pers.aggro * 0.35))
       * (ctx.wasAggressor ? 1.25 : 0.8) * (oppPat ? 0.45 : 1) * (multiway ? 0.4 : 1)
       * (p.female ? 0.7 : 1) * (1 + 1.2 * g) * (S.handForHand ? 0.4 : 1);
-    if (p.stack / bb < 8) bf *= 0.5;
+    // a short stack with a busted hand and little behind
+    // relative to the pot bluff-jams more, not less: checking
+    // and folding leaves it to blind out anyway
+    if (p.stack / bb < 8) bf *= S.pot > 0 && p.stack < S.pot * 0.8 ? 1.7 : 0.8;
     if (rnd() < bf) return betTo(pickFrac([[.5,2],[.75,3],[1,2],[1.5,1]])); // bluff steps
     return {type:"check"};
   }
@@ -3537,6 +3658,11 @@ function aiPostDraw(p, ctx){
   const need = ctx.toCall / (S.pot + ctx.toCall);
   let callTh = 84 - need * 60 + (oppPat ? 5 : 0) + (ctx.toCall >= p.stack ? 6 : 0) - 12 * g
     - pers.station * 7 - pers.loose * 2 + bub.call;
+  // short behind relative to the pot: the price is already
+  // laid and folding leaves too little to matter, so the
+  // call-down range widens instead of tightening
+  if (S.pot > 0 && p.stack < S.pot * 0.6) callTh -= 9;
+  else if (S.pot > 0 && p.stack < S.pot * 1.2) callTh -= 5;
   if (p.skill === "beginner") callTh -= 6; // calls too much (station adds more)
   // Raise a strong made hand facing a bet. This is judged on the
   // hand itself, not the noisy score: an 8-low scores only ~89
@@ -3712,9 +3838,16 @@ function renderStatus(){
   const waitMark = S.tables.some(t => !t.started && t.seats.length &&
       !S.transits.some(tr => !tr.arrived && tr.to.id === t.id)) ? "待ち" : "";
   const transitMark = inTransit ? " 移動中" + inTransit + "名" : "";
+  // newcomers counted in PLAYERS but not yet at a table are
+  // shown as such, so a rising entry count with unchanged table
+  // sizes reads as people walking to their seats, not as
+  // entries vanishing
+  const pendingSeats = S.players
+    .filter(pl => pl.pendingSeat && !pl.inTransit).length;
+  const pendingMark = pendingSeats ? " 着席待ち" + pendingSeats + "名" : "";
   const ftMark = S.handForHand ? "・H4H" : S.finalTable ? "・FT" : "";
   $("ckRemain").innerHTML = rem + "/" + S.totalEntries + " <small>" +
-    sizes.length + "卓 " + dist + waitMark + transitMark + ftMark + "</small>";
+    sizes.length + "卓 " + dist + waitMark + transitMark + pendingMark + ftMark + "</small>";
   $("ckAvg").textContent = fmt(avg);
   // registration deadline countdown, breaks included; the cell
   // stays put and reads CLOSED once the deadline has passed
@@ -4745,7 +4878,7 @@ function heroDecision(ctx){
       const num = rb.querySelector("#raiseNum"), range = rb.querySelector("#raiseRange"), bbEl = rb.querySelector("#raiseBB");
       range.min = minRaiseTo; range.max = maxTo;
       const isPost = ctx.phase === "post";
-      // default is always 3x the bet/raise faced, recomputed on
+      // default follows the depth-based sizing, recomputed on
       // every hero turn (never the previous slider position)
       let val = heroRaiseDefault(ctx, minRaiseTo, maxTo);
       const presetBtns = [];
@@ -4766,11 +4899,12 @@ function heroDecision(ctx){
       num.onchange = () => sync(+num.value || minRaiseTo);
       const prow = rb.querySelector("#presetRow");
       // Facing a bet/raise: x2 / x2.2 / x2.5 / x3 / x3.5 / x4 of
-      // the total faced (default x3, selected). Post-draw first bet
-      // keeps the pot-ratio presets. A pre-draw open (no raise yet,
-      // BB option included): 2 / 2.2 / 2.5 / 3 / 3.5 / 4 BB, rounded
-      // to the chip unit, default 3BB (heroRaiseDefault: 3x the BB
-      // faced). Same row height and look in every state.
+      // the total faced. Post-draw first bet keeps the pot-ratio
+      // presets. A pre-draw open (no raise yet, BB option
+      // included): 2 / 2.2 / 2.5 / 3 / 3.5 / 4 BB, rounded to the
+      // chip unit. The default follows the depth (heroRaiseDefault:
+      // about 3BB deep, 2.2-2.5BB shallow), snapped to a preset.
+      // Same row height and look in every state.
       const RAISE_MULTIPLIERS = [2, 2.2, 2.5, 3, 3.5, 4];
       const OPEN_BB_PRESETS = [2, 2.2, 2.5, 3, 3.5, 4];
       const useMultipliers = ctx.currentBet > 0 && (isPost || ctx.raises >= 1);
@@ -5864,7 +5998,7 @@ function imbalanceDue(){
   const diff = startedDiff();
   if (diff <= balanceTargetDiff()) return false;
   if (diff >= 5 || !regOpen() || earlyShortTablePhase() || peakFillPhase()) return true;
-  const persistMs = 2 * 60000;
+  const persistMs = 45000; // floor acts within the hand or two, not minutes later
   return !!S.imbalanceSince && vnow() - S.imbalanceSince >= persistMs;
 }
 /* Live balancing order: movers are taken every other seat
@@ -5976,16 +6110,27 @@ function pickMover(table, alreadyMoving){
   // every other seat from the next BB: indices 0, 2, 4, … then 1, 3, 5, …
   const order = seq.filter((_, i) => i % 2 === 0)
     .concat(seq.filter((_, i) => i % 2 === 1));
-  for (const id of order){
-    const pl = S.players[id];
-    if (pl.procedureUntil || pl.seatProcedurePending) continue; // check-in queued/running: never moves
-    if (pl.firstHandPending) continue; // just sat down: never moved straight away
-    // A player who has just sat down -- new entry, re-entry, or a
-    // balancing arrival -- is not moved again straight away: the
-    // floor leaves them in their seat for several hands (about
-    // nine minutes) before they can be a balancing mover again.
-    if (pl.seatedAt && vnow() - pl.seatedAt < SEAT_PROTECT_MS) continue;
-    if (!alreadyMoving.has(id)) return pl;
+  // A player who has just sat down -- new entry, re-entry, or a
+  // balancing arrival -- is not moved again straight away: the
+  // floor leaves them in their seat for several hands (about
+  // nine minutes) before they can be a balancing mover again.
+  // But the protection is a preference, not a veto: when every
+  // candidate at the donor table is protected (frequent entries
+  // can protect most of a table), balancing used to stall for
+  // minutes with a waiting table unstarted or tables left
+  // lopsided. The floor moves the longest-seated protected
+  // player rather than leave the imbalance standing. A player
+  // whose check-in is queued/running never moves.
+  for (const relax of [0, 1, 2]){
+    for (const id of order){
+      const pl = S.players[id];
+      if (alreadyMoving.has(id)) continue;
+      if (pl.procedureUntil || pl.seatProcedurePending) continue;
+      if (pl.firstHandPending && relax < 2) continue;
+      if (relax < 1 && pl.seatedAt
+          && vnow() - pl.seatedAt < SEAT_PROTECT_MS) continue;
+      return pl;
+    }
   }
   return null;
 }
@@ -6254,6 +6399,19 @@ function planDiffBalance(){
   const target = balanceTargetDiff();
   const started = startedTables();
   const sim = new Map(started.map(t => [t.id, t.seats.length]));
+  // newcomers still walking to a seat will fill the shortest
+  // tables first, so count them there: balancing is planned
+  // around them instead of being postponed until every one of
+  // them has sat down (with entries arriving every minute or
+  // two, that postponement could run hand after hand)
+  let pending = pendingSeatCount();
+  while (pending > 0 && started.length){
+    const shortest = started.slice()
+      .sort((a, b) => sim.get(a.id) - sim.get(b.id))[0];
+    if (sim.get(shortest.id) >= TABLE_MAX) break;
+    sim.set(shortest.id, sim.get(shortest.id) + 1);
+    pending--;
+  }
   const moving = new Set();
   const moves = [];
   let guard = 0;
@@ -6306,7 +6464,6 @@ function planBalanceActionInner(){
   // stays); newcomers fill the waiting table and it evens to 5/5
   // at 10 seated instead.
   if (tablePackingDue()) return planTableBreak();
-  if (pendingSeatCount() > 0) return null; // other balancing lets them sit first
   updateImbalanceClock();
   if (imbalanceDue()) return planDiffBalance();
   return null;
@@ -6448,8 +6605,21 @@ function startBalancePlan(plan){
   }
   plan._transits = transits;
   plan._finalized = false;
+  // a plan with nobody to move (waiting table resolved by
+  // starting it as-is, an already-empty broken table) finalizes
+  // now: with no arrivals coming, finalizeBalancePlan would
+  // otherwise never run and the plan would be re-made forever
+  if (!transits.length) finalizeBalancePlan(plan);
   const heroTr = transits.find(tr => tr.p.isHero);
-  if (heroTr) S.heroTableId = heroTr.to.id; // the hero's view follows them
+  if (heroTr){
+    S.heroTableId = heroTr.to.id; // the hero's view follows them
+    S.heroJoinWaitUntil = 0;
+    // the table the hero left deals its next hand on schedule
+    // without them; it is not frozen at the moment they stood
+    if (heroTr.from && heroTr.from.started)
+      heroTr.from.nextHandAt = Math.max(heroTr.from.nextHandAt || 0,
+        now + rf(70000, 140000));
+  }
   const heroInvolved = transits.some(tr =>
     tr.p.isHero || (tr.from && tr.from.id === heroTableBefore) ||
     tr.to.id === heroTableBefore || tr.to.id === S.heroTableId);
@@ -6515,12 +6685,30 @@ function moverArrives(tr){
     p.lastAction = (to.id === S.heroTableId && S.heroHandActive) ? "次ハンドから" : "着席";
   }
   if (p.isHero && !S.heroHandActive){
+    /* The destination table never stopped for the hero: if a
+       hand is in progress there, the hero sits out the rest of
+       it and joins from the next hand (waitHeroJoinHand in the
+       main loop). Only a hand clearly in progress counts -- if
+       the next hand is imminent, or the dealer is between hands
+       doing a check-in / dealer change, the normal between-
+       hands flow deals the hero in. */
+    const handInProgress = to.started && !tr.isNewcomer
+      && to.nextHandAt > vnow() + 15000
+      && !seatProcedurePendingAt(to.id).length
+      && !seatProcedureQueuedAt(to.id).length
+      && !(to.dealerChangeUntil && vnow() < to.dealerChangeUntil);
+    if (handInProgress)
+      S.heroJoinWaitUntil = Math.min(to.nextHandAt, vnow() + 300000);
     const stillComing = incomingTo(to.id).length;
-    setPhase(stillComing
+    setPhase(handInProgress
+      ? moveDestLabel(tr.plan, to) + "に着席しました（進行中のハンド終了後に参加）"
+      : stillComing
       ? moveDestLabel(tr.plan, to) + "に着席しました（他のプレイヤーの到着待ち）"
       : moveDestLabel(tr.plan, to) + "に着席しました");
     setWaitMsg(moveDestLabel(tr.plan, to) + "に着席",
-      stillComing ? "他のプレイヤーが到着するまでお待ちください…"
+      handInProgress
+        ? "この卓は進行中です。進行中のハンドが終わり次第、次のハンドから参加します…"
+        : stillComing ? "他のプレイヤーが到着するまでお待ちください…"
                   : "まもなく次のハンドが配られます…");
   }
   balanceTracePush({event:"arrive", type:tr.planType, id:p.id, name:p.name,
@@ -6538,16 +6726,30 @@ function finalizeBalancePlan(plan){
   plan._finalized = true;
   // Everyone has sat down in their seat-card seats: only now
   // does a new table decide the button and start. The dealer
-  // never decides the seat order.
-  if (plan.newTable) startTable(plan.newTable);
-  plan.startTables.forEach(t => startTable(t));
+  // never decides the seat order. Exception: a table opened
+  // mid-hero-hand whose hero-table donors are still to come
+  // stays a waiting table until they arrive between hands --
+  // it does not start short-handed in the meantime.
+  const deferStart = plan._deferredDonors;
+  if (plan.newTable){
+    if (deferStart && plan.newTable.seats.length < NEW_TABLE_START){
+      if (!plan.newTable.waitingSince) plan.newTable.waitingSince = vnow();
+      S.balancePending = true;
+    } else startTable(plan.newTable);
+  }
+  plan.startTables.forEach(t => {
+    if (deferStart && t.seats.length < NEW_TABLE_START){
+      if (!t.waitingSince) t.waitingSince = vnow();
+      S.balancePending = true;
+    } else startTable(t);
+  });
   if (plan.removeTables.length)
     S.tables = S.tables.filter(t => !plan.removeTables.includes(t) ||
       t.id === S.heroTableId);
   S.stats.balanceMoves += plan.moves.length;
   if (plan.type === "waiting-dissolve" || plan.type === "waiting-start") S.stats.waitingResolved++;
   if (plan.type === "table-break") S.stats.tableBreaks++;
-  if (plan.type === "open-table"){
+  if (plan.type === "open-table" && plan.newTable.started){
     S.stats.earlyTablesOpened++;
     log("新しいテーブル（Table " + (plan.newTable.id + 1) + "）が開始しました。", "sys");
   }
@@ -6606,16 +6808,44 @@ function forceOverdueTransits(){
   }
 }
 function attemptBalanceTick(){
-  // background-only balancing from the clock tick; anything touching
-  // the hero's table waits for the gap between hero hands, and
-  // unrelated tables keep playing while movers walk
+  /* Balancing from the clock tick, live-style. Only two things
+     wait for the gap between hero hands: the hero personally
+     moving (they finish their hand first), and movers leaving
+     the hero's table (they are in the hand in progress). Every
+     other move runs at once, even mid-hand -- in particular
+     players arriving AT the hero's table sit down and join from
+     the next hand, and a new table opens with the donors whose
+     tables are between hands plus the newcomer(s) from
+     reception, instead of everyone waiting at reception for
+     the hero's hand to end. The hero-table donors of a new /
+     waiting table follow when the hero's hand ends
+     (finalizeBalancePlan leaves the table unstarted until
+     then, and the waiting-table resolution replans them). */
   if (!S.started || S.ended) return;
   const plan = planBalanceAction();
   if (!plan) return;
-  const heroInvolved = plan.moves.some(m =>
-    m.p.isHero || m.from.id === S.heroTableId || m.to.id === S.heroTableId) ||
-    (plan.type === "open-table" && S.players.some(pl => pl.pendingSeat && pl.isHero));
-  if (heroInvolved){ S.balancePending = true; return; }
+  const heroMoves = plan.moves.some(m => m.p.isHero) ||
+    (plan.type === "open-table"
+      && S.players.some(pl => pl.pendingSeat && pl.isHero));
+  if (heroMoves){ S.balancePending = true; return; }
+  const heroTableDonors = plan.moves
+    .filter(m => m.from && m.from.id === S.heroTableId);
+  if (heroTableDonors.length && S.heroHandActive){
+    const canPartial = plan.type === "open-table"
+      || plan.type === "waiting-start";
+    const rest = plan.moves.filter(m => !heroTableDonors.includes(m));
+    const newcomers = plan.type === "open-table"
+      ? S.players.some(pl => pl.pendingSeat && !pl.inTransit) : false;
+    if (!canPartial || (!rest.length && !newcomers)){
+      S.balancePending = true; return;
+    }
+    startBalancePlan(Object.assign({}, plan,
+      {moves:rest, _deferredDonors:true}));
+    S.balancePending = true; // hero-table donors follow between hands
+    processPendingSeats();
+    renderSeats();
+    return;
+  }
   startBalancePlan(plan);
   processPendingSeats();
   renderSeats();
@@ -7687,7 +7917,7 @@ async function playHeroHand(){
     // never receives it on their first hand, and the SB of the
     // finished hand is next in the normal rotation
     const pool = eligibleSeated(table)
-      .filter(pl => !pl.firstHandPending && !pl.buttonWait);
+      .filter(pl => !pl.isHero && !pl.firstHandPending && !pl.buttonWait);
     table.nextButtonId = -1;
     if (pool.length){
       const curIdx = pool.findIndex(pl => pl.id === table.buttonId);
@@ -8060,7 +8290,11 @@ function backgroundHand(table){
   // simply plays on with the chips it has; its commits are
   // already rounded to the chip unit, so no new odd remainder
   // is created here either.
-  const seatedAll = eligibleSeated(table);
+  // the hero is never dealt into an abstract hand: while the
+  // hero is walking to this table, or seated here waiting for
+  // the hand in progress to finish, the others play on without
+  // them and the hero joins from the next hand
+  const seatedAll = eligibleSeated(table).filter(pl => !pl.isHero);
   if (seatedAll.length < 2){ table.nextHandAt = vnow() + 60000; return; }
   // same blind rotation as the hero's table: a just-seated
   // player between BTN and SB waits for the button to pass, and
@@ -8097,7 +8331,11 @@ function backgroundHand(table){
   const contestants = [];
   while (contestants.length < nContest && pool.length){
     const ws = pool.map(p => { const q = persOf(p);
-      return Math.max(.35, 1 + q.loose * .3 + q.aggro * .18 + q.station * .1); });
+      // short stacks are in pots far more often: they shove /
+      // re-shove / call off instead of folding down orbit by orbit
+      const shortBoost = clamp((16 - p.stack / bb) / 10, 0, 1.3);
+      return Math.max(.35, 1 + q.loose * .3 + q.aggro * .18
+        + q.station * .1 + shortBoost); });
     let x = rnd() * ws.reduce((a, b) => a + b, 0), wi = 0;
     for (let i = 0; i < ws.length; i++){ x -= ws[i]; if (x <= 0){ wi = i; break; } }
     contestants.push(pool.splice(wi, 1)[0]);
@@ -8112,14 +8350,22 @@ function backgroundHand(table){
     const lateLv = S.level >= S.struct.regClose - 2;
     const aiF = (1 + q.aggro * 0.35) * (S.handForHand ? 0.22 : 1); // all-in appetite
     if (gambleIntensity(p) > 0.3 && rnd() < .28) c = p.stack; // re-entry gamble all-in
-    else if (stackBB <= 13 && rnd() < (lateLv ? .2 : .45) * aiF) c = p.stack; // short-stack all-in
-    else if (stackBB <= 20 && rnd() < (lateLv ? .06 : .18) * aiF) c = p.stack;
+    // short-stack all-in frequency by band, at every stage:
+    // the later levels are exactly when a short stack must
+    // double up or bust, so there is no late-level discount
+    // at 15BB and below (hand-for-hand still tightens via aiF)
+    else if (stackBB <= 5 && rnd() < .88 * aiF) c = p.stack;
+    else if (stackBB <= 8 && rnd() < .74 * aiF) c = p.stack;
+    else if (stackBB <= 11 && rnd() < .58 * aiF) c = p.stack;
+    else if (stackBB <= 15 && rnd() < .44 * aiF) c = p.stack;
+    else if (stackBB <= 20 && rnd() < (lateLv ? .1 : .2) * aiF) c = p.stack;
     else if (stackBB <= 35 && rnd() < (lateLv ? .025 : .08) * aiF) c = p.stack; // all-in pot
     else if (stackBB > 35 && rnd() < (lateLv ? .012 : .05) * aiF) c = p.stack; // deep NL all-in pot (early busts)
     else if (rnd() < (S.level >= S.struct.regClose - 1 ? .04 : .07)
         * (1 + q.aggro * 0.3) * (S.handForHand ? 0.35 : 1))
       c = Math.min(p.stack, roundToChipUnit(p.stack * rf(.4, .9))); // big pot
-    else c = roundToChipUnit(bb * (avgBB < 25 ? rf(2.2, 7) : rf(2.6, 9))
+    else c = roundToChipUnit(bb * (avgBB < 18 ? rf(2.0, 5.5)
+        : avgBB < 30 ? rf(2.2, 6.5) : avgBB < 55 ? rf(2.4, 7.5) : rf(2.6, 9))
       * (1 + q.aggro * 0.16 + q.loose * 0.06) * (S.handForHand ? 0.75 : 1));
     if (c >= p.stack) c = p.stack; // all-in exact
     return clamp(c, Math.min(p.stack, bb), p.stack);
@@ -8189,7 +8435,14 @@ function backgroundHand(table){
     }
     seated.forEach(pl => { pl.inHand = false; });
   }
-  table.nextHandAt = vnow() + 4000 + rf(110000, 250000) * (1 + S.level * 0.07) + (busted.length ? rf(40000, 90000) : 0);
+  // a background hand takes about as long as a hero-table hand
+  // at every level: the old level factor stretched late hands
+  // to 5-9 minutes, so other tables barely played while the
+  // blinds rose and short stacks lingered for levels
+  table.nextHandAt = vnow() + 4000
+    + rf(100000, 230000) * (1 + Math.min(S.level, 10) * 0.025)
+    + (busted.length ? rf(30000, 70000) : 0);
+  if (table.id === S.heroTableId) renderSeats(); // hero watching this table
 }
 
 /* ---------- balancing between hero hands ---------- */
@@ -8203,7 +8456,7 @@ function showBalanceWait(transits){
     setPhase(title + "：あなたが" + dest + "へ移動します");
     setWaitMsg(dest + "へ移動中", S.heroAway
       ? "離席中のため、スタッフがチップを移動させています。到着したら新しい卓で再開します…"
-      : "チップをラックに入れて移動しています。到着したら新しい卓で再開します…");
+      : "チップをラックに入れて移動しています。行き先の卓は進行中です。到着後、進行中のハンドが終わり次第次のハンドから参加します…");
     return;
   }
   const out = transits.filter(tr => tr.from && tr.from.id === S.heroTableId && !tr.left);
@@ -8249,22 +8502,27 @@ async function balanceTables(){
     if (!plan) break;
     const touchesHero = plan.moves.some(m =>
       m.p.isHero || m.from.id === S.heroTableId || m.to.id === S.heroTableId);
-    if (!pendingWaitDone && touchesHero && pendingSeatCount() > 0 &&
+    const soonReady = S.players.some(pl => pl.pendingSeat && !pl.inTransit
+      && pl.seatReadyAt - vnow() <= 12000);
+    if (!pendingWaitDone && touchesHero && soonReady &&
         (plan.type === "waiting-start" || plan.type === "waiting-dissolve") &&
         !plan.startTables.some(t => t.waitingForTen)){
-      // Between hands: give a walking newcomer a short, capped chance
-      // to sit (they may be the 5th who starts the table) instead of
-      // dealing another hand and postponing the move again. A
-      // waiting-for-10 table is exempt: its newcomers are held at
-      // reception on purpose so the donor move evens it to 5/5.
+      // Between hands: give a newcomer who is about to sit (they
+      // may be the 5th who starts the table) a few seconds, then
+      // move anyway -- holding the hero's table for up to 90s
+      // while a newcomer walks from reception is not live, and
+      // the newcomer simply seats at the shortest table after
+      // the move. A waiting-for-10 table is exempt: its
+      // newcomers are held at reception on purpose so the donor
+      // move evens it to 5/5.
       pendingWaitDone = true;
       setPhase("バランシング準備中です（着席を待っています）");
       setWaitMsg("バランシング準備中", "移動・着席を待っています…");
       renderSeats();
       let waitedMs = 0;
-      while (!S.ended && pendingSeatCount() > 0 && waitedMs < 90000 &&
+      while (!S.ended && pendingSeatCount() > 0 && waitedMs < 12000 &&
              waitingTables().some(t => waitingResolutionDue(t))){
-        await sleep(5000); waitedMs += 5000;
+        await sleep(2000); waitedMs += 2000;
         processPendingSeats();
       }
       if (S.ended) return;
@@ -8290,6 +8548,36 @@ async function balanceTables(){
   S.balancePending = pendingSeatCount() > 0 ||
     heroWaitUntilFor(activeTransits()) > vnow();
   renderSeats();
+}
+/* The hero has sat down at a table where a hand is already in
+   progress: the table does not stop or restart for them. The
+   hero watches the rest of that hand (the abstract background
+   hand resolves at its scheduled end, hero not dealt in) and
+   joins from the next hand. */
+async function waitHeroJoinHand(){
+  if (!S.heroJoinWaitUntil || S.heroJoinWaitUntil <= vnow()){
+    S.heroJoinWaitUntil = 0; return;
+  }
+  const table = tableById(S.heroTableId);
+  if (!table || !table.started || hero().inTransit){
+    S.heroJoinWaitUntil = 0; return;
+  }
+  while (!S.ended && vnow() < S.heroJoinWaitUntil){
+    const leftSec = Math.ceil((S.heroJoinWaitUntil - vnow()) / 1000);
+    setPhase("着席済み：進行中のハンドが終わり次第、次のハンドから参加します");
+    setWaitMsg("次のハンドから参加",
+      "この卓は進行中です。進行中のハンドの終了まで目安あと"
+      + leftSec + "秒。終わり次第、次のハンドから配札されます…");
+    renderSeats(); renderStatus();
+    await sleep(Math.min(1000, Math.max(0, S.heroJoinWaitUntil - vnow())));
+  }
+  S.heroJoinWaitUntil = 0;
+  if (S.ended) return;
+  // resolve the hand that was in progress (hero not dealt in),
+  // then the main loop deals the hero into the next one
+  const t2 = tableById(S.heroTableId);
+  if (t2 && t2.started && vnow() >= t2.nextHandAt) backgroundHand(t2);
+  renderSeats(); renderStatus();
 }
 async function heroWaitingLoop(){
   // Hero is seated at a not-yet-started table: fixed layout, greyed
@@ -8554,7 +8842,21 @@ function tickInner(){
   const ftBubble = !regOpen() && remaining() <= 8;
   if (!S.onBreak && !S.pendingBreak && !ftBubble){
     S.tables.forEach(t => {
-      if (t.id !== S.heroTableId && t.started && t.seats.length >= 2 && now >= t.nextHandAt) backgroundHand(t);
+      // while the hero is walking to their destination table,
+      // that table plays on without them (backgroundHand never
+      // deals the hero in); it does not stop and wait
+      const heroWatching = t.id === S.heroTableId && hero().inTransit;
+      if ((t.id !== S.heroTableId || heroWatching) && t.started
+          && t.seats.length >= 2 && now >= t.nextHandAt) backgroundHand(t);
+      // a started table too short to deal has no hand in
+      // progress, so a queued newcomer check-in runs now
+      // instead of waiting for a between-hands gap that never
+      // comes (which also blocked balancing plans moving them)
+      if (t.id !== S.heroTableId && t.started && t.seats.length < 2
+          && !seatProcedurePendingAt(t.id).length){
+        const queued = seatProcedureQueuedAt(t.id)[0];
+        if (queued) startSeatProcedure(queued, t);
+      }
     });
   }
   // the hero clock renders itself (renderHeroClock); before a
@@ -8949,6 +9251,8 @@ async function mainLoopInner(){
     if (S.ended) return;
     await runButtonDecisionIfNeeded();
     if (S.ended) return;
+    await waitHeroJoinHand();
+    if (S.ended) return;
     // hand-for-hand: both tables deal together; the next hand on
     // either table waits until both have finished this one
     const h4h = S.handForHand && remaining() === FT_SIZE + 1;
@@ -9047,7 +9351,7 @@ function startTournament(){
   S.entryTimes = []; S.imbalanceSince = 0; S.balanceLog = []; S.balancePending = false;
   S.transits = []; S.balanceTrace = []; S.moveSeq = 0;
   S.dealerLog = []; S.heroDealerGreetPending = false; S.heroHandActive = false;
-  S.heroAway = false; S.heroAwayHand = false; updateAwayUI();
+  S.heroAway = false; S.heroAwayHand = false; S.heroJoinWaitUntil = 0; updateAwayUI();
   clearPreActions();
   S.handForHand = false; S.h4hRound = 0; S.h4hOtherEndAt = 0; S.h4hBB = 0;
   S.h4hAnnounced = false; S.ftPending = false; S.finalTable = false;
@@ -9743,7 +10047,7 @@ if (TEST){
     S.ended = false; S.started = true;
     S.heroAway = false; S.heroAwayHand = false; S.heroButtonWaitHand = false;
     updateAwayUI();
-    S.heroHandActive = false; S.pot = 0; S.centerPot = 0; S.centerPile = {};
+    S.heroHandActive = false; S.heroJoinWaitUntil = 0; S.pot = 0; S.centerPot = 0; S.centerPile = {};
     S.chipsInFlight = 0; S.inFlightPile = {}; S.changeInFlight = 0;
     S.changeInFlightPile = {}; S.nettedInFlight = 0;
     S.potLayers = null; S.potLayerPiles = null; S.potLayerLabels = null;
@@ -10406,6 +10710,120 @@ if (TEST){
     out.restored = snap();
     return out;
   };
+  /* Short-stack behaviour sample: decision frequencies by stack
+     band (unopened shove / re-shove vs open / all-in call), the
+     depth-based open size, and how long a short stack survives
+     at a background table before busting or doubling. */
+  window.__shortStackSample = () => {
+    if (!S.started) startTournament();
+    if (S.tickTimer) clearInterval(S.tickTimer);
+    S.suppressMainLoop = true;
+    const savedLevel = S.level; S.level = 12; // BB 3,000
+    const bb = curBlinds()[1];
+    const mk = stackBB => {
+      const sk = pick(["strong","mid","mid","mid","beginner"]);
+      return {cards:newDeck().slice(0, 5), skill:sk, female:false,
+        isHero:false, reentries:3, stack:Math.round(stackBB * bb),
+        betRound:0, pers:makePersonality(sk)};
+    };
+    const out = {bb, bands:{}, openSizeByAvg:{}};
+    for (const stackBB of [5, 8, 10, 15, 25]){
+      const N = 4000; let shove = 0, open = 0, reshove = 0, aiCall = 0;
+      for (let i = 0; i < N; i++){
+        const pos = pick(["UTG","MP","HJ","CO","BTN","SB"]);
+        const d1 = aiPreDraw(mk(stackBB), {raises:0, toCall:bb,
+          currentBet:bb, minRaiseInc:bb, posCat:pos, posLabel:pos,
+          activeCount:7, raiserLate:false});
+        if (d1.type === "raise" && d1.to >= stackBB * bb) shove++;
+        else if (d1.type === "raise") open++;
+        const pos2 = pick(["HJ","CO","BTN","SB","BB"]);
+        const p2 = mk(stackBB); if (pos2 === "BB") p2.betRound = bb;
+        const d2 = aiPreDraw(p2, {raises:1, toCall:Math.round(bb * 2.5),
+          currentBet:Math.round(bb * 2.5), minRaiseInc:Math.round(bb * 1.5),
+          posCat:pos2, posLabel:pos2, activeCount:6, raiserLate:true});
+        if (d2.type === "raise" && d2.to >= p2.betRound + p2.stack) reshove++;
+        const d3 = aiPreDraw(mk(stackBB), {raises:3,
+          toCall:Math.round(stackBB * bb), currentBet:Math.round(stackBB * bb),
+          minRaiseInc:bb, posCat:"CO", posLabel:"CO",
+          activeCount:2, raiserLate:true});
+        if (d3.type === "call") aiCall++;
+      }
+      out.bands[stackBB + "BB"] = {
+        openShovePct:+(100 * shove / N).toFixed(1),
+        openRaisePct:+(100 * open / N).toFixed(1),
+        reshovePct:+(100 * reshove / N).toFixed(1),
+        allinCallPct:+(100 * aiCall / N).toFixed(1)};
+    }
+    // open size vs average stack: stage alive stacks, read base
+    const aliveBefore = S.players.map(pl => pl.alive);
+    for (const avgBB of [100, 60, 35, 24, 16, 11]){
+      S.players.forEach((pl, i) => { pl.alive = i < 20;
+        pl.stack = Math.round(avgBB * bb); });
+      out.openSizeByAvg[avgBB + "BB"] = +openBaseBB().toFixed(2);
+    }
+    S.players.forEach((pl, i) => { pl.alive = aliveBefore[i]; });
+    S.level = savedLevel;
+    return out;
+  };
+  window.__backgroundShortSample = (stackBB, trials) => {
+    // one short stack among six 30BB stacks at a background
+    // table; count hands until it busts or reaches 20BB+
+    window.__setupTables([7, 7], {level:12, totalEntries:14,
+      entryTarget:80, elapsedMin:200});
+    const bb = curBlinds()[1];
+    const res = {bust:0, doubled:0, lingered:0, hands:[]};
+    for (let tr = 0; tr < (trials || 60); tr++){
+      window.__setupTables([7, 7], {level:12, totalEntries:14,
+        entryTarget:80, elapsedMin:200});
+      const t = S.tables[1];
+      const short = S.players[t.seats[0]];
+      t.seats.forEach(id => { S.players[id].stack = Math.round(30 * bb); });
+      short.stack = Math.round(stackBB * bb);
+      syncStagedChipPiles(t.seats.map(id => S.players[id]));
+      let hands = 0, outcome = "lingered";
+      while (hands < 40){
+        hands++;
+        backgroundHand(t);
+        if (!short.alive || short.stack === 0){ outcome = "bust"; break; }
+        if (short.stack >= 20 * bb){ outcome = "doubled"; break; }
+        if (!t.seats.includes(short.id)){ outcome = "bust"; break; }
+      }
+      res[outcome]++; res.hands.push(hands);
+    }
+    res.hands.sort((a, b) => a - b);
+    res.medianHands = res.hands[Math.floor(res.hands.length / 2)];
+    res.maxHands = res.hands[res.hands.length - 1];
+    delete res.hands;
+    return res;
+  };
+  /* Seat name fit: longest name + female mark x every position,
+     measured in the rendered seat boxes. */
+  window.__seatNameFitSample = () => {
+    window.__setupTables([7, 7]);
+    const labels = ["BTN","SB","BB","UTG","UTG+1","HJ","CO"];
+    const rows = [];
+    for (const female of [true, false]){
+      const t = tableById(S.heroTableId);
+      const others = t.seats.filter(id => id !== 0);
+      labels.forEach((label, i) => {
+        const pl = S.players[others[i % others.length]];
+        pl.name = "Player 140"; pl.female = female;
+        pl.posLabel = label; pl.posCat = posCatOf(label);
+        renderSeats();
+        const el = document.querySelector(
+          '#seats .seat[data-player-id="' + pl.id + '"] .nm');
+        const nameSpan = el && el.querySelector("span");
+        rows.push({female, label,
+          text:el ? el.textContent : null,
+          fits:!!el && el.scrollWidth <= el.clientWidth + 1
+            && nameSpan.scrollWidth <= nameSpan.clientWidth + 1,
+          scrollW:el ? el.scrollWidth : null,
+          clientW:el ? el.clientWidth : null});
+      });
+    }
+    return {rows, allFit:rows.every(r => r.fits),
+      innerW:window.innerWidth};
+  };
   window.__processPendingSeats = () => {
     processPendingSeats(); renderSeats(); renderStatus();
     return {tables:S.tables.map(t => t.seats.length),
@@ -10441,6 +10859,17 @@ if (TEST){
         rackMs:tr.rackMs, travelMs:tr.travelMs})),
       tables:S.tables.map(t => t.seats.length), started:S.tables.map(t => t.started),
       heroTableId:S.heroTableId, phase:S.phase};
+  };
+  window.__attemptBalanceTick = () => {
+    attemptBalanceTick();
+    return {tables:S.tables.map(t => t.seats.length),
+      started:S.tables.map(t => t.started),
+      transits:activeTransits().map(tr => ({id:tr.p.id,
+        fromId:tr.from ? tr.from.id : null, toId:tr.to.id,
+        isNewcomer:tr.isNewcomer})),
+      pendingSeats:pendingSeatCount(),
+      balancePending:S.balancePending,
+      heroJoinWaitInMs:Math.max(0, Math.round(S.heroJoinWaitUntil - vnow()))};
   };
   window.__runBalanceTables = async () => {
     const t0 = vnow();
