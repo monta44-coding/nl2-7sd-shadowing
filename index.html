@@ -701,7 +701,7 @@
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-23-move-freeze-fix</p>
+    <p class="build-tag">build 2026-12-23-ante-pullback-fix</p>
 
   </section>
 
@@ -1362,10 +1362,12 @@ function overpayPileFrom(chips, amount){
    stays in front of the seat as-is. For a bet, call or raise --
    post-draw first bet included -- exactly as for a blind, nobody
    exchanges on the spot: the big chip goes out, the amount is
-   declared (the badge shows the declared amount), and the change
-   is only handed over, with the 「釣り」callout, in the gap
-   between streets when the dealer collects the front chips, or
-   netted into the award. Progression comes first. The ante is
+   declared (the badge shows the declared amount), and the
+   remainder is only settled in the gap between streets when the
+   dealer collects the front chips, or netted into the award --
+   「釣り」only when it is handed over out of the pot, a plain
+   pull-back when the player's own chip is exchanged (see
+   finishChange). Progression comes first. The ante is
    the exception handled between hands: if blind + ante cannot
    both come out exact, an exchange is brokered during the
    shuffle (exchangeForBlindAnte). */
@@ -2072,8 +2074,12 @@ const flyChips = (from, to, pileOrAmount, dur) =>
    ante exchange during the shuffle, colour-up), between streets
    (collectFrontChips before the draw, including a folded SB/BB's
    change), or netted into the pot award. Mid-street settlement
-   is only for what truly cannot wait. Every change handover
-   shows 「釣り」at the receiving seat and every exchange shows
+   is only for what truly cannot wait. 「釣り」is only for genuine
+   change handed over out of the pot / another felt pile; when
+   the player's own overpaying chip is exchanged or broken down,
+   the exact amount stays out and the rest is simply pulled back
+   into their own stack under the 「両替中」callout -- never
+   labelled 「釣り」(see finishChange). Every exchange shows
    「両替中」at both seats; chips never fly silently, and another
    player's live bet pile is never broken up to make change.
    Breakdowns are real throughout: an exchange actually swaps
@@ -2211,24 +2217,41 @@ async function exchangeForBlindAnte(order, bbP, bb, ante){
 }
 const exchangeForAnte = (order, bbP, ante) =>
   exchangeForBlindAnte(order, bbP, 0, ante);
-/* Hand the change over: 「釣り」at the receiving seat while the
-   change pile travels from where the dealer took it (front pile,
-   centre pot or exchange partner) to the player's stack. The
-   caller has already exacted the front/centre piles and put the
-   change into S.changeInFlight. */
+/* Hand the remainder back to the player's stack. Two different
+   things travel this way, and only one of them is 「釣り」:
+   - genuine change (opts.pullBack unset): chips handed over out
+     of the centre pot or another felt pile while the overpaying
+     chip stays in the pot. 「釣り」at the receiving seat, as live.
+   - a pull-back (opts.pullBack): the player's own overpaying
+     chip was exchanged / broken down (dealer-brokered exchange,
+     the dealer exacting the ante pile, an 「あと○○お願いします」
+     top-up returning the big chip itself, or the front pile
+     separating as it sits). The exact amount stays out and the
+     rest is simply pulled back into the player's own stack --
+     that is not change and is never labelled 「釣り」(e.g. a
+     5,000 chip put out for a 1,500 ante is exchanged, 1,500
+     stays, 3,500 is pulled back). The 「両替中」/「あと○○」
+     callout already up at the seat covers the movement and is
+     cleared when the chips land.
+   The caller has already exacted the front/centre piles and put
+   the returning amount into S.changeInFlight. */
 async function finishChange(p, payment, changePile, sourcePoint, opts){
   const o = opts || {};
+  const pullBack = !!o.pullBack;
   // the pile physically handed back is usually exactly the
   // change; after an 「あと○○お願いします」top-up it is the big
-  // chip itself (change + the added chips), labelled as handed
+  // chip itself (change + the added chips)
   const returnAmount = o.returnAmount || payment.change;
-  setChipLabel(p, "釣り " + fmt(returnAmount), "change");
-  if (!o.quietPhase)
-    setPhase("ディーラーがお釣り " + fmt(returnAmount) + " を返しています…");
+  if (!pullBack){
+    setChipLabel(p, "釣り " + fmt(returnAmount), "change");
+    if (!o.quietPhase)
+      setPhase("ディーラーがお釣り " + fmt(returnAmount) + " を返しています…");
+  }
   renderSeats();
-  chipTracePush("change-return-start", {playerId:p.id, pos:p.posLabel,
+  chipTracePush(pullBack ? "pull-back-start" : "change-return-start",
+    {playerId:p.id, pos:p.posLabel,
     amount:payment.amount, change:payment.change, returnAmount,
-    changePile:pileCopy(changePile), source:o.source || ""});
+    changePile:pileCopy(changePile), source:o.source || "", pullBack});
   await flyChips(sourcePoint, seatStackPoint(p), changePile, 560);
   S.changeInFlight -= returnAmount;
   pileSubInto(S.changeInFlightPile, changePile);
@@ -2238,28 +2261,37 @@ async function finishChange(p, payment, changePile, sourcePoint, opts){
   if (p.pendingChange === payment) p.pendingChange = null;
   if (p.blindPayment === payment) p.blindPayment = null;
   renderSeats();
-  chipTracePush("change-return-done", {playerId:p.id, pos:p.posLabel,
-    change:payment.change, returnAmount});
+  chipTracePush(pullBack ? "pull-back-done" : "change-return-done",
+    {playerId:p.id, pos:p.posLabel,
+    change:payment.change, returnAmount, pullBack});
   await sleep(rf(220, 380));
   setChipLabel(p, null);
   if (o.restorePhase) setPhase(o.restorePhase);
 }
-/* dealer returns change at once — only for the ante, which is
-   posted exact after a brokered exchange and can only overpay
-   when the BB is all-in short; bet/call/raise and blind overpays
-   wait for collection / award instead */
+/* The ante is posted exact after a brokered exchange whenever
+   anyone at the table can break a chip. When nobody can (or the
+   BB is all-in short) the big chip goes out for the ante and the
+   dealer breaks it down on the spot: 「両替中」at the seat, the
+   exact ante stays in front, and the rest is pulled straight
+   back into the BB's own stack -- a pull-back of the player's
+   own exchanged chip, never 「釣り」. Bet/call/raise and blind
+   overpays wait for collection / award instead. */
 async function settleChangeAnimated(pl, payment, restorePhase, quiet){
   if (!payment || !payment.change || payment.stage === "settled") return;
   ensureChipFields(pl);
   const from = seatFrontPoint(pl); // capture before the pile is exacted
+  setChipLabel(pl, "両替中", "exchange");
+  S.stats.chipExchanges++;
+  renderSeats();
+  await sleep(rf(700, 1000)); // the dealer breaks the chip down
   pileSubInto(pl.frontPile, payment.paidPile);
   pileAddInto(pl.frontPile, payment.exactPile);
   payment.stage = "returning";
   S.changeInFlight += payment.change;
   pileAddInto(S.changeInFlightPile, payment.changePile);
   await finishChange(pl, payment, payment.changePile, from,
-    {quietPhase:quiet, restorePhase:quiet ? null : restorePhase,
-     source:"front"});
+    {quietPhase:true, restorePhase:quiet ? null : restorePhase,
+     source:"front", pullBack:true});
 }
 /* 「あと○○お願いします」: the dealer cannot make the change
    from the centre, but if the player adds a few small chips the
@@ -2322,7 +2354,9 @@ async function tryAskAddChange(p, payment, opts){
   renderSeats();
   await flyChips(seatStackPoint(p),
     o.fromCenter ? fromCenter : fromFront, plan.addPile, 480);
-  // and the big chip comes straight back as the change
+  // and the player's own big chip is pulled straight back into
+  // their stack -- their own chip returning, not 「釣り」; the
+  // 「あと○○お願いします」callout stays up until it lands
   if (o.fromCenter) pileSubInto(S.centerPile, plan.returnPile);
   else pileSubInto(p.frontPile, plan.returnPile);
   payment.stage = "returning";
@@ -2334,7 +2368,7 @@ async function tryAskAddChange(p, payment, opts){
   await finishChange(p, payment, plan.returnPile,
     o.fromCenter ? fromCenter : fromFront,
     {quietPhase:o.quietPhase, restorePhase:o.restorePhase,
-     source:"ask-add", returnAmount:plan.returnAmount});
+     source:"ask-add", returnAmount:plan.returnAmount, pullBack:true});
   return true;
 }
 /* Can the change be made out of piles already on the felt? Try
@@ -2409,7 +2443,7 @@ async function resolveDeferredChangeExact(order, p, payment, opts){
     await finishChange(p, payment, changePile,
       att.source === "front" ? fromFront : fromCenter,
       {quietPhase:o.quietPhase, restorePhase:o.restorePhase,
-       source:att.source});
+       source:att.source, pullBack:att.source === "front"});
     return true;
   }
   // centre-pot change: the centre holds the exact change even
@@ -2455,9 +2489,11 @@ async function resolveDeferredChangeExact(order, p, payment, opts){
          S.changeInFlight += change;
          pileAddInto(S.changeInFlightPile, found.subsetPile);
        }});
+    // the exchanged remainder is pulled back into the player's
+    // own stack under the 「両替中」callout -- not 「釣り」
     await finishChange(p, payment, found.subsetPile, fromFront,
       {quietPhase:o.quietPhase, restorePhase:o.restorePhase,
-       source:"exchange"});
+       source:"exchange", pullBack:true});
     return true;
   }
   // Nobody can make it right now: the big chip stays where it
@@ -2516,7 +2552,7 @@ async function settleChangeAfterCollect(order, p, payment){
          pileAddInto(S.changeInFlightPile, found.subsetPile);
        }});
     await finishChange(p, payment, found.subsetPile, fromCenter,
-      {source:"exchange"});
+      {source:"exchange", pullBack:true});
     return true;
   }
   // Leave it: the change is netted into the pot award. The
@@ -2690,7 +2726,7 @@ async function collectFoldedBlindWithChange(p, order, amt, payment){
       amount:amt, centerAfter:S.centerPot, pot:S.pot});
     await finishChange(p, payment, changePile,
       att.source === "front" ? fromFront : centerPilePoint(),
-      {source:att.source});
+      {source:att.source, pullBack:att.source === "front"});
     return amt;
   }
   // centre-pot change first: the centre holds the exact change
@@ -2775,7 +2811,7 @@ async function collectFoldedBlindWithChange(p, order, amt, payment){
     chipTracePush("blind-fold-collect-done", {playerId:p.id, pos:p.posLabel,
       amount:amt, centerAfter:S.centerPot, pot:S.pot});
     await finishChange(p, payment, found.subsetPile, centerPilePoint(),
-      {source:"exchange"});
+      {source:"exchange", pullBack:true});
     return amt;
   }
   // nobody can break it: dealer exchanges into canonical piles
@@ -2805,7 +2841,7 @@ async function collectFoldedBlindWithChange(p, order, amt, payment){
   chipTracePush("blind-fold-collect-done", {playerId:p.id, pos:p.posLabel,
     amount:amt, centerAfter:S.centerPot, pot:S.pot});
   await finishChange(p, payment, changePile, centerPilePoint(),
-    {source:"dealer-exchange"});
+    {source:"dealer-exchange", pullBack:true});
   return amt;
 }
 /* The BB ante is dead money: it is part of p.contrib (and of the
@@ -4977,8 +5013,8 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
       if (blindCollect) await blindCollect;
       if (S.ended) return;
       // an overpaying bet/call/raise chip stays in front as-is:
-      // no change flies back now — the dealer hands it over at
-      // round-end collection or pot award (「釣り」callout there)
+      // nothing flies back now — the dealer settles the remainder
+      // at round-end collection or pot award
     }
     if (S.ended) return;
   }
@@ -10700,6 +10736,22 @@ if (TEST){
       const anteInfo = await postBlindsAndAnte(order, order[5], order[6], 100, 200, 300);
       await collectAnteToCenter(anteInfo);
       setPhase("プリドロー");
+    } else if (kind === "antePullBack"){
+      // Nobody at the table holds small chips, so no exchange can
+      // be brokered: BB puts a 5,000 chip out for the 1,500 ante,
+      // the dealer breaks it down (「両替中」), 1,500 stays in
+      // front and the 3,500 remainder is pulled back into BB's
+      // own stack -- never labelled 「釣り 3,500」
+      order.forEach(pl => { pl.chips = {5000:6}; });
+      setPhase("ディーラーがシャッフルしています…");
+      renderSeats();
+      const anteInfo = await postBlindsAndAnte(order, order[5], order[6], 500, 1000, 1500);
+      mid = {afterPost:{labels:S.chipLabelLog.map(l => l.text),
+        bbFrontPile:pileCopy(order[6].frontPile),
+        bbAntePile:pileCopy(order[6].anteFrontPile),
+        bbChips:pileCopy(order[6].chips), bbStack:order[6].stack}};
+      await collectAnteToCenter(anteInfo);
+      setPhase("プリドロー");
     } else if (kind === "blindFoldChange"){
       // SB posted the 200 blind with a 1,000 chip and folds: the
       // centre pot can make the 800 change, handed over with
@@ -10732,9 +10784,10 @@ if (TEST){
     } else if (kind === "blindFoldExchange" || kind === "blindCollectExchange"){
       // SB posted the 100 blind with a 1,000 chip and holds no
       // 100s to top up with. Fold: the centre cannot make the
-      // 900 change, so the dealer brokers an exchange (「両替中」)
-      // and then hands the change over (「釣り」) at the immediate
-      // blind collection. Collect: SB called and the round
+      // 900 change, so the dealer brokers an exchange (「両替中」);
+      // the exact 100 goes to the centre and the 900 remainder is
+      // pulled back into SB's own stack -- not 「釣り」. Collect:
+      // SB called and the round
       // closes — the front bets are gathered into the centre
       // first and the centre then makes the change, no exchange.
       const collect = kind === "blindCollectExchange";
