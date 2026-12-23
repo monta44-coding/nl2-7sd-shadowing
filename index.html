@@ -701,7 +701,7 @@
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-23-sb-steal-vs-away-bb</p>
+    <p class="build-tag">build 2026-12-23-colorup-100-fix</p>
 
   </section>
 
@@ -1218,6 +1218,13 @@ function pileSubInto(target, pile){
   return target;
 }
 const pileMerge = piles => piles.reduce((a, pile) => pileAddInto(a, pile), {});
+/* A denomination is retired once the blinds no longer need it
+   (colorUpDenoms, by level) or its colour-up has been performed
+   (S.colorUpDone), whichever comes first. New starting stacks
+   are handed over without retired denominations even if the
+   hero's table has not run its between-hands colour-up yet. */
+const retiredDenom = d =>
+  !!((S.colorUpDone && S.colorUpDone[d]) || colorUpDenoms().includes(d));
 function canonicalPile(amount){
   let rest = Math.max(0, Math.round(amount || 0));
   const pile = {};
@@ -1233,20 +1240,35 @@ function canonicalPile(amount){
     const n = Math.floor(rest / d);
     if (n > 0){ pile[d] = n; rest -= n * d; }
   }
+  // An amount that still carries an odd remainder below the
+  // smallest chip in play (a pot or change amount stranded from
+  // before the colour-up) is made exact with the retired chips
+  // rather than silently dropping the remainder: the pile always
+  // sums to the amount, and the between-hands colour-up sweep
+  // rounds the resulting stack up and takes those chips away.
+  if (rest > 0){
+    for (const d of CHIP_DENOMS.filter(d => !denoms.includes(d))){
+      const n = Math.floor(rest / d);
+      if (n > 0){ pile[d] = (pile[d] || 0) + n; rest -= n * d; }
+    }
+  }
   return pile;
 }
 function giveStartingChips(pl){
   pl.stack = START_STACK;
-  // the usual starting breakdown, except that a denomination
-  // already coloured up is handed over in the next chip instead
-  // (a late entry never brings 100 chips back to the table)
+  // the usual starting breakdown, except that a retired
+  // denomination -- coloured up already, or unnecessary at the
+  // current level even if a table has not run its colour-up yet
+  // -- is handed over in the next chip instead (a late entry at
+  // 500-1,000 or beyond never brings 100 chips back to the
+  // table; the stack is composed only of chips still in play)
   pl.chips = pileCopy(STARTING_PILE);
-  // convert each coloured-up denomination upward in order, so
+  // convert each retired denomination upward in order, so
   // the value lands exactly in the next chip (100x10 -> 500x2,
   // then 500x6 -> 1,000x3, then 1,000x10 -> 5,000x2): the
   // handed-over stack is always exactly 30,000
   for (const d of CHIP_DENOMS_ASC){
-    if (!(S.colorUpDone && S.colorUpDone[d]) || !pl.chips[d]) continue;
+    if (!retiredDenom(d) || !pl.chips[d]) continue;
     const next = CHIP_DENOMS_ASC[CHIP_DENOMS_ASC.indexOf(d) + 1];
     if (!next) continue;
     const value = pl.chips[d] * d;
@@ -1527,10 +1549,13 @@ function splitPile(pile, amounts){
 }
 /* ---- colour-up / consolidation ---- */
 const nextDenomOf = d => CHIP_DENOMS_ASC[CHIP_DENOMS_ASC.indexOf(d) + 1] || null;
+let colorUpDenomsCache = {key:"", value:[]};
 function colorUpDenoms(level){
   if (!S.struct) return [];
   const lv = level || S.level;
-  return CHIP_DENOMS_ASC.filter(d => {
+  const key = S.struct.key + ":" + lv;
+  if (colorUpDenomsCache.key === key) return colorUpDenomsCache.value;
+  const value = CHIP_DENOMS_ASC.filter(d => {
     const next = nextDenomOf(d);
     if (!next) return false;
     // unnecessary only when every future blind/ante amount is a
@@ -1543,6 +1568,8 @@ function colorUpDenoms(level){
     }
     return true;
   });
+  colorUpDenomsCache = {key, value};
+  return value;
 }
 function currentChipUnit(level){
   const removed = new Set(colorUpDenoms(level));
@@ -1591,12 +1618,16 @@ function consolidatePlayer(pl){
   if (pl.stack > 0 && pileSum(pl.chips) === pl.stack)
     pl.chips = consolidatePile(pl.chips);
 }
-/* Colour-up of one denomination, tournament-wide: whole groups
-   are exchanged exactly and every odd remainder is rounded UP to
-   one chip of the next denomination -- no chip race, nobody
-   loses their odd chips, and a player whose whole stack is odd
-   chips still receives one larger chip, so colour-up never
-   eliminates anyone. The rounded-up value is tracked in
+/* Colour-up of one denomination: whole groups are exchanged
+   exactly and every odd remainder is rounded UP to one chip of
+   the next denomination -- no chip race, nobody loses their odd
+   chips, and a player whose whole stack is odd chips still
+   receives one larger chip, so colour-up never eliminates
+   anyone. A stack that carries an odd remainder without holding
+   the odd chips themselves (stranded pot/change money from
+   before the colour-up) is rounded up the same way, so after a
+   colour-up every stack in scope is an exact multiple of the
+   next denomination. The rounded-up value is tracked in
    S.colorUpAdjustment. */
 function colorUpDenomForPlayers(players, denom){
   const next = nextDenomOf(denom);
@@ -1604,21 +1635,35 @@ function colorUpDenomForPlayers(players, denom){
   players.forEach(pl => {
     ensureChipFields(pl);
     const count = pl.chips[denom] || 0;
-    if (!count || pl.stack <= 0) return;
+    if (pl.stack <= 0 || (!count && pl.stack % next === 0)) return;
+    const stackBefore = pl.stack;
     const value = count * denom;
     const whole = Math.floor(value / next);
-    const odd = value % next;
-    const award = odd > 0 ? 1 : 0; // round up, always
+    let odd = value % next;
+    let award = odd > 0 ? 1 : 0; // round up, always
     delete pl.chips[denom];
     if (whole + award > 0)
       pl.chips[next] = (pl.chips[next] || 0) + whole + award;
     pl.stack = pl.stack - odd + award * next;
+    // stranded remainder: the stack itself is still not a
+    // multiple of the next chip (its odd chips were sitting in
+    // a front/centre pile when another table coloured up, or a
+    // split pot paid the odd amount) -- round it up too
+    const rem = pl.stack % next;
+    if (rem > 0){
+      odd += rem;
+      award += 1;
+      pl.chips[next] = (pl.chips[next] || 0) + 1;
+      pl.stack += next - rem;
+    }
     entries.push({p:pl, count, value, whole, odd, award,
+      stackBefore, stackAfter:pl.stack,
       stackAfterRemoval:pl.stack - award * next});
   });
   if (!entries.length) return null;
   const totalOdd = entries.reduce((a, e) => a + e.odd, 0);
-  const adjustment = entries.reduce((a, e) => a + e.award * next - e.odd, 0);
+  const adjustment = entries.reduce((a, e) =>
+    a + e.stackAfter - e.stackBefore, 0);
   return {denom, next, totalOdd, adjustment,
     entries:entries.map(e => ({id:e.p.id, count:e.count, whole:e.whole,
       odd:e.odd, award:e.award, stack:e.p.stack,
@@ -1660,30 +1705,47 @@ function introduce25000ForPlayers(players){
   return {denom:5000, next:25000, introduction:true, totalOdd:0,
     adjustment:0, entries};
 }
+/* A retired denomination is due for colour-up at a table
+   whenever a stack there still holds its chips OR still carries
+   an odd remainder below the next chip -- not only the first
+   time. S.colorUpDone records that the denomination is retired
+   (new stacks and canonical piles are made without it); it must
+   never block a later sweep, or odd money stranded in a
+   front/centre pile, paid out by a split pot, or carried in by
+   a mover from another table would leave 100-unit remainders
+   sitting in stacks levels after the 100 chip was retired. */
+const colorUpDenomPresent = (players, denom) => players.some(pl =>
+  pl.alive && pl.stack > 0 &&
+  ((pl.chips && pl.chips[denom]) > 0 ||
+   pl.stack % nextDenomOf(denom) !== 0));
 function colorUpDueForPlayers(players){
-  // a denomination is coloured up exactly once, when it stops
-  // being needed; after that it is never due again, however many
-  // late entries arrive (their starting stack has none of it).
-  // The red 25,000 introduction is due on its own schedule.
-  const denoms = colorUpDenoms().filter(d => !S.colorUpDone[d]);
-  const removalDue = denoms.length > 0 && players.some(pl =>
-    pl.alive && pl.stack > 0 &&
-    denoms.some(d => (pl.chips && pl.chips[d]) > 0));
+  const removalDue = colorUpDenoms().some(d =>
+    colorUpDenomPresent(players, d));
+  // the red 25,000 introduction is due on its own schedule
   return removalDue || bigChipIntroductionDue(players);
 }
 function performColorUp(players, reason, tableId){
-  const denoms = colorUpDenoms().filter(d => !S.colorUpDone[d]);
-  // tournament-wide, in one go: every alive stack (seated, walking
-  // to a seat, or mid check-in) is coloured up together, so the
-  // same denomination is never done table by table, and never
-  // twice. The staged sample keeps its own player list. The red
-  // 25,000 is introduced only where the hero can see the
-  // procedure announced (between hands at the hero's table, or a
-  // break) -- a background table never slips it in unannounced.
-  const live = (reason === "sample" ? players : S.players)
+  // Colour-up runs between hands at each table, as live: a
+  // background table colours up only its own seated stacks at
+  // the start of its next hand, never the hero's table mid-hand
+  // (converting behind-stacks while their front bets and the
+  // centre pot still hold the retired chips would strand the
+  // odd money and pay it back into stacks at the award). The
+  // hero's between-hands colour-up and the break colour-up sweep
+  // every alive stack (seated, walking to a seat, or mid
+  // check-in), which also catches movers and late arrivals from
+  // tables that have not run theirs yet. The staged sample keeps
+  // its own player list. The red 25,000 is introduced only where
+  // the hero can see the procedure announced (between hands at
+  // the hero's table, or a break) -- a background table never
+  // slips it in unannounced.
+  const scoped = reason === "sample" ||
+    reason === "background-between-hands";
+  const live = (scoped ? players : S.players)
     .filter(pl => pl.alive && pl.stack > 0);
-  const removalDue = denoms.length > 0 && live.some(pl =>
-    denoms.some(d => (pl.chips && pl.chips[d]) > 0));
+  const denoms = colorUpDenoms().filter(d =>
+    colorUpDenomPresent(live, d));
+  const removalDue = denoms.length > 0;
   const introDue = reason !== "background-between-hands" &&
     bigChipIntroductionDue(live);
   if (!removalDue && !introDue) return null;
@@ -7978,6 +8040,9 @@ function backgroundHand(table){
     table.nextHandAt = table.dealerChangeUntil + rf(5000, 15000);
     return; // dealer change in progress at this table
   }
+  // this table's own between-hands colour-up: only its seated
+  // stacks, so a hero hand in progress (front bets / centre pot
+  // still holding retired chips) is never converted under it
   if (colorUpDueForTable(table))
     performColorUp(table.seats.map(id => S.players[id]),
       "background-between-hands", table.id);
@@ -8506,13 +8571,16 @@ async function doBreak(){
   // Colour-up during the break only when a denomination has
   // actually become unnecessary (100 chips are still needed at
   // 400-800 / ante 1,200, so that break has no colour-up at
-  // all), and each denomination exactly once, tournament-wide.
-  // The red 25,000 introduction follows its own timing
+  // all) and some stack still holds its chips or an odd
+  // remainder; the break sweep is tournament-wide. Entries
+  // received during the break are handed stacks composed only
+  // of chips still in play (giveStartingChips), so they never
+  // bring the retired denomination back. The red 25,000
+  // introduction follows its own timing
   // (bigChipIntroductionDue) and lands between hands if no break
   // coincides.
-  const colorDenoms = colorUpDenoms().filter(d => !S.colorUpDone[d]);
-  const summary = (colorDenoms.length ||
-      bigChipIntroductionDue(S.players.filter(pl => pl.alive)))
+  const summary = colorUpDueForPlayers(
+      S.players.filter(pl => pl.alive))
     ? performColorUp(S.players.filter(pl => pl.alive), "break", null)
     : null;
   const denomText = summary
@@ -8823,9 +8891,13 @@ async function mainLoopInner(){
         planEarlyOpenTable() || tablePackingDue())
       await balanceTables();
     if (S.ended) return;
-    // colour-up between hands when there is no break in between
-    // (level rose past a denomination, or a re-entry stack with
-    // small chips has just sat down)
+    // colour-up between hands when there is no break in between:
+    // the level rose past a denomination, or a stack at this
+    // table still holds retired chips / an odd remainder (a
+    // mover or late arrival from another table, a split pot's
+    // odd amount) -- the sweep is tournament-wide and rounds
+    // every remainder up, so no 100-unit stack survives into
+    // the next hand once the 100 chip is retired
     const heroTableNow = tableById(S.heroTableId);
     if (heroTableNow && colorUpDueForTable(heroTableNow)){
       const summary = performColorUp(
@@ -11826,6 +11898,53 @@ if (TEST){
         .map(lv => ({level:lv, blinds:blindsAt(lv),
           unit:currentChipUnit(lv), colorUp:colorUpDenoms(lv)}));
     }
+    // B Lv7 (1,000-2,000, ante 3,000) with the 100 chip already
+    // retired: stacks still carrying 100-unit remainders -- the
+    // screenshot case -- must be swept and rounded up to 500
+    // units even though S.colorUpDone[100] is already set, a
+    // background table's colour-up must not touch stacks outside
+    // its scope, and a late entry handed a stack at Lv5/Lv7 (100
+    // retired by level, colour-up not yet performed) receives
+    // only chips still in play, exactly 30,000
+    S.struct = STRUCTS.B; S.level = 7;
+    S.colorUpDone = {100:true}; S.chip25000Introduced = false;
+    const lv7Players = [
+      fake(930, 42100, {5000:8, 1000:2, 100:1}),
+      fake(931, 26900, {5000:5, 1000:1, 500:1, 100:4}),
+      fake(932, 8800, {5000:1, 1000:3, 500:1, 100:3}),
+      fake(933, 46400, {5000:9, 1000:1, 100:4}),
+      fake(934, 38500, {5000:7, 1000:3, 500:1}),
+      fake(935, 58000, {5000:11, 1000:3}),
+      fake(936, 42100, {5000:8, 1000:2})]; // remainder, no 100 chips held
+    const lv7DueBefore = colorUpDueForPlayers(lv7Players);
+    const lv7Sweep = performColorUp(lv7Players, "sample", null);
+    const lv7 = {dueBefore:lv7DueBefore,
+      dueAfter:colorUpDueForPlayers(lv7Players),
+      denoms:lv7Sweep ? lv7Sweep.denoms : null,
+      adjustment:lv7Sweep ? lv7Sweep.adjustment : null,
+      canonical42100:canonicalPile(42100),
+      canonical42100Sum:pileSum(canonicalPile(42100)),
+      players:lv7Players.map(pl => ({id:pl.id, stack:pl.stack,
+        chips:pileCopy(pl.chips),
+        pileSumOk:pileSum(pl.chips) === pl.stack,
+        has100:(pl.chips[100] || 0) > 0,
+        unit500:pl.stack % 500 === 0}))};
+    const bgPlayer = fake(940, 42100, {5000:8, 1000:2, 100:1});
+    const heroSidePlayer = fake(941, 26900,
+      {5000:5, 1000:1, 500:1, 100:4});
+    performColorUp([bgPlayer], "background-between-hands", 99);
+    const backgroundScope = {
+      bgStack:bgPlayer.stack, bgHas100:(bgPlayer.chips[100] || 0) > 0,
+      heroSideStack:heroSidePlayer.stack,
+      heroSideHas100:(heroSidePlayer.chips[100] || 0) > 0};
+    S.colorUpDone = {}; // retired by level, not yet performed
+    const lateEntry = [5, 7].map(lv => {
+      S.level = lv;
+      const pl = fake(950 + lv, 0, {});
+      giveStartingChips(pl);
+      return {level:lv, stack:pl.stack, chips:pileCopy(pl.chips),
+        sum:pileSum(pl.chips), has100:(pl.chips[100] || 0) > 0};
+    });
     Object.assign(S, {struct:saved.struct, level:saved.level,
       colorUpAdjustment:saved.adjustment, lastColorUp:saved.lastColorUp,
       colorUpDone:saved.colorUpDone,
@@ -11850,7 +11969,7 @@ if (TEST){
           chips:pileCopy(pl.chips),
           pileSumOk:pileSum(pl.chips) === pl.stack,
           has100:(pl.chips[100] || 0) > 0}))},
-      bigChip, units};
+      bigChip, units, lv7, backgroundScope, lateEntry};
   };
   /* all-in accounting: heads-up vs an all-in is one pot (plus
      any uncalled return) however uneven the folded money was;
