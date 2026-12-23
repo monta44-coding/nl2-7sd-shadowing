@@ -701,7 +701,7 @@
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-23-ante-pullback-fix</p>
+    <p class="build-tag">build 2026-12-23-sb-steal-vs-away-bb</p>
 
   </section>
 
@@ -3225,6 +3225,17 @@ function aiPreDraw(p, ctx){
     : (eff >= th + 6 ? {type:"call"} : {type:"fold"}); // all-in call needs more
 
   if (ctx.raises === 0){ // unopened (or BB option)
+    // Folded to the SB with the BB away from the seat (hero away /
+    // catch-up replay): the empty BB auto-folds to any raise, so
+    // the SB always steals at a normal open size, whatever the
+    // hand -- never a limp, never a fold, no walk for the absent
+    // BB. (Heads-up the SB is the button.) A limper already in
+    // (activeCount > 2) or an all-in BB that cannot fold
+    // (ctx.bbAway is only set while the BB still has chips behind)
+    // plays by the normal criteria below.
+    if (ctx.bbAway && ctx.activeCount === 2 &&
+        (ctx.posCat === "SB" || ctx.posLabel === "BTN/SB"))
+      return raiseTo(bb * rf(2.7, 3.4) * sizeF);
     const openTh = ({UTG:78, MP:74, HJ:72, CO:66, BTN:54, SB:54, BB:62}[ctx.posCat] ?? 70)
       - pers.aggro * 2 + bub.aggro; // aggressive opens wider; bubble: much tighter
     if (toCall === 0){ // BB option / checked to
@@ -4826,8 +4837,16 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
     }
     if (!p) break;
     const toCall = Math.max(0, currentBet - p.betRound);
+    // the BB seat is empty (hero away, latched for this hand, or
+    // an absence being replayed in catch-up) and still has chips
+    // behind, so a raise folds it out: the SB steals for certain
+    // (aiPreDraw). An all-in BB cannot fold and does not count.
+    const bbSeat = order.find(q => q.posLabel === "BB");
     const ctx = { phase, toCall, currentBet, minRaiseInc, raises,
-      posCat: p.posCat, raiserLate: lastRaiserLate,
+      posCat: p.posCat, posLabel: p.posLabel, raiserLate: lastRaiserLate,
+      bbAway: !!(bbSeat && bbSeat.isHero && bbSeat.inHand &&
+        !bbSeat.folded && bbSeat.stack > 0 &&
+        (S.heroAwayHand || catchUp)),
       // a raise needs somebody who can still respond: against an
       // all-in with nobody else able to call, there is no raise
       canRaise: active().some(q => q !== p && q.stack > 0),
