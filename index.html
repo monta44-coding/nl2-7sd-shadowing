@@ -424,11 +424,17 @@
     z-index:7;box-shadow:0 2px 5px rgba(0,0,0,.45);pointer-events:none}
   #btnDisc{left:0;top:0;margin:-10.5px 0 0 -10.5px;
     will-change:transform}
-  /* the physical all-in marker: the triangular marker used live,
-     standing on the outer lower edge of the seat, opposite the
-     dealer button corner. A red triangle with the words along
-     its base, never a rectangular plaque. */
-  .allin-marker{position:absolute;bottom:-11px;width:38px;height:34px;
+  /* the physical all-in marker: the triangular marker used live.
+     It stands wholly OUTSIDE the seat box, on the felt just below
+     the outer lower corner (opposite the dealer button corner):
+     bottom:-36px puts its top edge 2px clear of the seat's bottom
+     edge, so it can never cover the card row (backs or the open
+     showdown hand, which is the seat's last row), the stack line
+     or any badge. The outer corner keeps it clear of the centre
+     panel, the bet pile in front of the seat (pushed inward) and
+     the neighbouring seat below, at every fixed slot. A red
+     triangle with the words along its base, never a plaque. */
+  .allin-marker{position:absolute;bottom:-36px;width:38px;height:34px;
     background:linear-gradient(180deg,#c8452f,#96281d);color:#fff;
     clip-path:polygon(50% 0,100% 100%,0 100%);
     display:flex;align-items:flex-end;justify-content:center;
@@ -487,11 +493,13 @@
   #heroSeat .bet{top:-10px;left:10px}
   #heroSeat .bet.ante-bet{left:auto;right:10px;top:-10px}
   #hsSeatNo{color:#cdbd8d;font-size:10px;font-weight:800;margin-left:6px;vertical-align:2px}
-  /* the hero's all-in marker sits on the left edge of the hero
-     seat, clear of the bet/ante badges above it and the bet pile
-     in front; the dealer button disc rests on the right edge
-     (positioned by updateButtonDisc, like every other seat) */
-  #heroSeat .allin-marker{bottom:auto;top:50%;left:-27px;transform:translateY(-50%)}
+  /* the hero's all-in marker stands wholly outside the hero seat
+     on the felt to its left (left:-40px = 2px clear of the seat's
+     left edge), so it never covers the stack line; clear of the
+     bet/ante badges above and the bet pile in front, and the
+     dealer button disc rests on the right edge (positioned by
+     updateButtonDisc, like every other seat) */
+  #heroSeat .allin-marker{bottom:auto;top:50%;left:-40px;transform:translateY(-50%)}
 
   /* hero cards bar */
   #heroArea{flex:none;height:var(--hero-h);display:flex;align-items:center;gap:8px;background:var(--panel);
@@ -701,7 +709,7 @@
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-23-starting-stack-no-retired-chips</p>
+    <p class="build-tag">build 2026-12-23-allin-marker-clear-of-hand</p>
 
   </section>
 
@@ -4065,9 +4073,11 @@ function renderSeats(){
         if ((p.anteFront || 0) > 0)
           html += '<div class="bet ante-bet num">' + fmt(p.anteFront) + "</div>";
       }
-      // the all-in plaque on the outer lower edge of the seat,
-      // clear of badges, backs and bet piles; the dealer button
-      // disc is not part of the seat card (see #btnDisc)
+      // the all-in marker wholly below the seat's outer lower
+      // corner, outside the seat box, so it never covers the
+      // card row (backs or open showdown hand) or the stack
+      // line; the dealer button disc is not part of the seat
+      // card (see #btnDisc)
       if (isAllIn(p)) html += allInMarkerHTML(slot);
       div.innerHTML = html;
       box.appendChild(div);
