@@ -426,6 +426,37 @@
     z-index:7;box-shadow:0 2px 5px rgba(0,0,0,.45);pointer-events:none}
   #btnDisc{left:0;top:0;margin:-10.5px 0 0 -10.5px;
     will-change:transform}
+  /* debug corner: one tiny translucent pill in the table's empty
+     top-left corner, clear of every fixed seat slot and far from
+     the action row, so it never draws the eye or catches a tap
+     meant for play. The menu drops below it only while open. */
+  #debugWrap{position:absolute;left:8px;top:8px;z-index:8}
+  #debugBtn{min-height:0;height:21px;padding:0 8px;border-radius:999px;
+    border:1px solid rgba(224,192,106,.32);background:rgba(9,17,12,.34);
+    color:rgba(232,205,125,.68);font-size:8.5px;font-weight:800;
+    letter-spacing:.1em;line-height:1}
+  #debugBtn[aria-expanded="true"]{background:rgba(9,17,12,.72);color:#e8cd7d;
+    border-color:rgba(224,192,106,.6)}
+  #debugBtn.reveal-on{background:rgba(201,164,74,.85);color:#241a05;
+    border-color:rgba(224,192,106,.9)}
+  #debugMenu{position:absolute;left:0;top:27px;width:204px;
+    background:rgba(13,24,17,.96);border:1px solid rgba(201,164,74,.55);
+    border-radius:12px;padding:5px;box-shadow:0 10px 26px rgba(0,0,0,.5)}
+  #debugMenu[hidden]{display:none}
+  .debug-item{display:flex;width:100%;min-height:38px;align-items:center;
+    justify-content:space-between;gap:8px;background:none;border:none;
+    color:#f4f1e8;font-size:12.5px;font-weight:700;text-align:left;
+    padding:7px 8px;border-radius:8px;white-space:nowrap}
+  .debug-item:active{background:rgba(244,241,232,.12)}
+  .debug-item:disabled{opacity:.38;cursor:default}
+  .debug-item .state{font-size:10.5px;color:#e8cd7d;font-weight:800}
+  .debug-note{font-size:10px;color:#b9c4b2;line-height:1.5;padding:3px 8px 6px}
+  /* debug reveal: discarded / muck-bound cards sit in their own
+     dimmed group beside the held hand, like the pushed-forward
+     backs they replace; a folded seat stays readable */
+  .seat .showcards .fwd-cards{display:flex;gap:2px;margin-left:6px;min-width:0}
+  .seat .showcards .mini.discard-mini{opacity:.48;outline:1px solid var(--gold2)}
+  .seat.folded.debug-reveal{opacity:.78}
   /* the physical all-in marker: the triangular marker used live.
      It stands wholly OUTSIDE the seat box, on the felt just below
      the outer lower corner (opposite the dealer button corner):
@@ -672,7 +703,7 @@
     <div class="start-notes">
       <p class="sn-lead">実際のライブ大型大会をそのまま再現しています。</p>
       <ul>
-        <li>すべて実時間で進行します。途中保存・ポーズ・倍速はありません。</li>
+        <li>すべて実時間で進行します。途中保存・ポーズはありません。卓の左上隅の小さな「DBG」ボタンから、次レベルまでの早送りと全ハンド開示ができます。</li>
         <li>ディーラーのシャッフル・ピッチング、席移動、バランシング、ブレイク、ディーラー交代まで、ライブと同じ時間がかかります。</li>
         <li>自分の番で90秒以上考えると、クロックをかけられることがあります。クロックで自動フォールドしたら離席モードになり、「戻る」で次ハンドから復帰します。</li>
         <li>離席はできますが、ブラインドとアンティは引かれ続けます。チップ放棄でシートアウトもできます。</li>
@@ -711,7 +742,7 @@
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-23-seating-balance-shortstack-sizing</p>
+    <p class="build-tag">build 2026-12-23-debug-ff-reveal</p>
 
   </section>
 
@@ -748,6 +779,20 @@
            frame by frame by updateButtonDisc (rAF); if a re-render
            ever destroys it, JS recreates it at its current point -->
       <div class="dealer-button" id="btnDisc" hidden aria-hidden="true">BTN</div>
+      <!-- debug corner: tiny pill in the empty top-left of the felt;
+           the menu only exists while tapped open -->
+      <div id="debugWrap">
+        <button id="debugBtn" type="button" aria-haspopup="true" aria-expanded="false"
+          aria-label="デバッグメニュー" title="デバッグ">DBG</button>
+        <div id="debugMenu" hidden role="menu" aria-label="デバッグ">
+          <button type="button" id="debugFfBtn" class="debug-item" role="menuitem">
+            <span>次レベルへ早送り</span><span class="state" id="debugFfState"></span></button>
+          <button type="button" id="debugRevealBtn" class="debug-item"
+            role="menuitemcheckbox" aria-checked="false">
+            <span>全ハンド開示</span><span class="state" id="debugRevealState">OFF</span></button>
+          <div class="debug-note">早送り中は離席扱いで進行し、ブラインド／アンティが引かれます。ブレイクを挟む場合は次レベル開始まで進みます。</div>
+        </div>
+      </div>
     </div>
     <div id="preActionBar" aria-label="事前選択">
       <span class="pre-label">事前選択</span>
@@ -817,10 +862,21 @@ const fmt = n => Math.round(n).toLocaleString("ja-JP");
    with it, and the level is never left behind. */
 let vStart = 0, rStart = 0;
 let curSpeed = SPEED;
-let catchUp = null;   // {targetV, startV, elapsedV, prevHeroAway, timer}
+let catchUp = null;   // {targetV, startV, elapsedV, prevHeroAway, timer, kind?, targetLevel?}
+let debugReveal = false; // debug: every hand at the hero's table face-up
 let awayInfo = null;  // {real, v} recorded when the page is hidden
 let lastTickReal = 0, lastTickV = 0;
-function vnow(){ return vStart + (performance.now() - rStart) * curSpeed; }
+function vnow(){
+  const v = vStart + (performance.now() - rStart) * curSpeed;
+  // A debug fast-forward never lets simulated time run past its
+  // hard cap, however late the timers that end it fire (a busy
+  // main thread, a throttled background page): time holds at the
+  // cap (which then extends only slowly, checkCatchUpDone) until
+  // the end check runs, instead of racing levels past the target
+  // while the sequences lag behind.
+  return catchUp && catchUp.hardCapV && v > catchUp.hardCapV
+    ? catchUp.hardCapV : v;
+}
 let _yieldCount = 0;
 function yieldTurn(){
   // during catch-up most sleeps are far below one real frame;
@@ -1968,6 +2024,27 @@ function backsHTML(p){
   if (fresh) p.fwdAnimFor = p.declaredAt;
   return '<div class="backs" aria-hidden="true">' + '<span class="back"></span>'.repeat(held) +
     (fwd ? '<span class="fwd' + fresh + '">' + '<span class="back"></span>'.repeat(fwd) + "</span>" : "") +
+    "</div>";
+}
+/* Debug reveal: the same card row, face-up. Held cards are
+   p.cards (they only exist once pitched, and replacements join
+   them as delivered); the pushed-forward group is the declared
+   discards still in front of the seat, or a folded hand on its
+   way to the muck. Each group is shown sorted, in the row the
+   backs / showdown hand already occupy, so no seat grows. */
+function seatCardsHTML(p){
+  const discards = p.drawDiscardCards || [];
+  const fwdCards = discards.length ? discards
+    : (p.folded && (p.visForward || 0) > 0 ? p.cards : []);
+  const heldCards = fwdCards === p.cards ? [] : p.cards;
+  if (!heldCards.length && !fwdCards.length) return backsHTML(p);
+  const sorted = cards => cards.slice().sort((a, b) => a.r - b.r || a.s - b.s);
+  return '<div class="showcards debug-show">' +
+    sorted(heldCards).map(c => cardHTML(c, true)).join("") +
+    (fwdCards.length
+      ? '<span class="fwd-cards" style="flex:' + fwdCards.length + '">' +
+        sorted(fwdCards).map(c => cardHTML(c, true, "discard-mini")).join("") + "</span>"
+      : "") +
     "</div>";
 }
 function dealerCardHTML(){
@@ -3699,9 +3776,10 @@ function aiPostDraw(p, ctx){
 }
 
 /* ---------- rendering ---------- */
-function cardHTML(c, mini){
+function cardHTML(c, mini, extraCls){
   const red = c.s === 1 || c.s === 2;
-  if (mini) return '<span class="mini' + (red ? " red" : "") + '">' + rankLabel(c.r) + SUITS[c.s] + "</span>";
+  if (mini) return '<span class="mini' + (red ? " red" : "") +
+    (extraCls ? " " + extraCls : "") + '">' + rankLabel(c.r) + SUITS[c.s] + "</span>";
   return '<span class="r">' + rankLabel(c.r) + '</span><span class="s">' + SUITS[c.s] + "</span>";
 }
 const bbStr = (stack, bb) => { const v = stack / bb; return (v >= 20 ? Math.round(v) : v.toFixed(1)) + "BB"; };
@@ -4168,7 +4246,8 @@ function renderSeats(){
       }
       const div = document.createElement("div");
       div.className = "seat" + (S.actingId === p.id ? " acting" : "") +
-        (p.inHand && p.folded ? " folded" : "") + (isWinner(p) ? " winner" : "");
+        (p.inHand && p.folded ? " folded" : "") + (isWinner(p) ? " winner" : "") +
+        (debugReveal && p.cards.length ? " debug-reveal" : "");
       div.style.left = slot[0] + "%"; div.style.top = slot[1] + "%";
       div.dataset.playerId = p.id;
       div.dataset.seatNo = seatNo;
@@ -4189,8 +4268,11 @@ function renderSeats(){
             : "・" + p.drawCount + "枚") + "</span>" : "";
       html += '<div class="act">' + seatStatusText(p) + drawnSuffix + "</div>";
       // card backs on the felt at this seat; at showdown the open hand
-      // takes the same row so the seat does not grow
-      if (p.showCards && p.cards.length)
+      // takes the same row so the seat does not grow. Debug reveal
+      // turns that row face-up for every seat, discards included.
+      if (debugReveal && (p.cards.length || (p.drawDiscardCards || []).length))
+        html += seatCardsHTML(p);
+      else if (p.showCards && p.cards.length)
         html += '<div class="showcards">' + p.cards.map(c => cardHTML(c, true)).join("") + "</div>";
       else html += backsHTML(p);
       if (isWinner(p)) html += '<div class="win-badge num">WINNER' +
@@ -4585,7 +4667,7 @@ function renderHeroCards(selectable){
   // cards stay face-down through the fold / collection, and only
   // the next hand after returning is face-up again. Returning
   // mid-hand does not reveal the current hand either.
-  const faceDown = !!(S.heroAwayHand && S.heroHandActive && !h.showCards);
+  const faceDown = !!(!debugReveal && S.heroAwayHand && S.heroHandActive && !h.showCards);
   // discard cards can be pre-selected from the pre-draw betting
   // round on, not only on the declaration turn itself
   const canSelect = !faceDown && (selectable || heroDrawPreSelectEligible());
@@ -8731,11 +8813,97 @@ function beginCatchUp(info){
     '他卓・レベルも進みます</div></div>';
   renderStatus();
   restartTickTimer();
-  catchUp.timer = setInterval(() => {
-    if (!catchUp) return;
-    tick();
-    if (S.ended || vnow() >= catchUp.targetV) endCatchUp();
-  }, 50);
+  catchUp.timer = setInterval(checkCatchUpDone, 50);
+  return true;
+}
+/* A replay ends at its target moment; a debug fast-forward also
+   waits until the target level has actually started, so a break
+   that begins only after the current hand finishes (pendingBreak)
+   is crossed in full instead of stopping mid-break. */
+function catchUpDone(){
+  const c = catchUp;
+  return !!c && (S.ended || (vnow() >= c.targetV && (!c.targetLevel ||
+    (S.level >= c.targetLevel && !S.onBreak && !S.pendingBreak))));
+}
+function checkCatchUpDone(){
+  if (!catchUp) return;
+  const c = catchUp;
+  if (c.hardCapV){
+    // At the hard cap, simulated time is frozen while the game
+    // sequences may still be behind it (a hand finishing before
+    // the break, balancing, seat procedures): their sleeps have
+    // deadlines past the cap and would never resolve. Extend the
+    // cap slowly in real time so the sequences can catch up and
+    // the break can actually run, without letting time race
+    // levels past the target again.
+    const nowReal = performance.now();
+    const rawV = vStart + (nowReal - rStart) * curSpeed;
+    if (rawV > c.hardCapV && c.capCheckReal)
+      c.hardCapV += (nowReal - c.capCheckReal) * 120;
+    c.capCheckReal = nowReal;
+  }
+  tick();
+  if (catchUpDone()) endCatchUp();
+}
+/* ---------- debug: fast-forward to the next level ----------
+   The same high-speed replay as the away catch-up, aimed at the
+   start of the next level instead of at real time: entries, other
+   tables, balancing, dealer changes, colour-ups and a break in
+   between all advance through the skipped minutes, and the hero
+   is away from the seat for the whole skip (blinds/ante taken,
+   hands auto-folded), returning to their previous away state at
+   the end. On a break / break-pending the level has already
+   rolled over, so the target is that level's start. The FT photo
+   break stops the clock, so there is nothing to skip there. */
+function debugFastForwardTarget(){
+  if (!S.started || S.ended || !S.struct || S.preStart || S.ftPhoto) return null;
+  const now = vnow();
+  // slackMs: how far past the estimate simulated time may run
+  // before vnow() freezes it (the hard cap). A break that only
+  // starts once the current hand finishes can end a hand's
+  // duration after the estimate, so those targets get room for
+  // the hand; the rest stop a minute into the new level at most.
+  if (S.onBreak) return {level:S.level, targetV:S.breakEndAt, slackMs:60000};
+  if (S.pendingBreak)
+    return {level:S.level, targetV:now + BREAK_MIN * 60000, slackMs:360000};
+  let targetV = S.levelEndAt;
+  const breakAfter = S.struct.breaksAfter.includes(S.level);
+  if (breakAfter) targetV += BREAK_MIN * 60000;
+  return {level:S.level + 1, targetV:Math.max(targetV, now + 1000),
+    slackMs:breakAfter ? 360000 : 60000};
+}
+function beginDebugFastForward(){
+  if (catchUp) return false;
+  const t = debugFastForwardTarget();
+  if (!t) return false;
+  const nowV = vnow(), nowReal = performance.now();
+  const elapsedV = Math.max(1000, t.targetV - nowV);
+  vStart = nowV; rStart = nowReal;
+  // a level (plus a break) in a few seconds, never a long wait
+  const targetRealMs = clamp(elapsedV / 60000 * 700, 1200, 4500);
+  curSpeed = Math.max(SPEED, elapsedV / targetRealMs);
+  catchUp = {targetV:t.targetV, startV:nowV, elapsedV,
+    prevHeroAway:S.heroAway, timer:null, kind:"debug", targetLevel:t.level,
+    hardCapV:t.targetV + t.slackMs};
+  S.catchUp = catchUp;
+  if (!S.heroAway) setHeroAway(true, true);
+  else if (S.heroHandActive && hero().inHand && !hero().folded)
+    S.heroAwayHand = true;
+  clearPreActions();
+  S.phase = "次レベルまで早送り中…";
+  $("phaseMsgText").textContent = S.phase;
+  const box = $("actions");
+  if (box) box.innerHTML = '<div class="act-row">' +
+    '<button type="button" class="act-btn danger" disabled>フォールド</button>' +
+    '<button type="button" class="act-btn primary" disabled>コール</button></div>' +
+    '<div class="raise-box wait-box"><div class="big">次レベル（Lv' + t.level +
+    '）まで早送り中…</div>' +
+    '<div class="small">離席扱いで進行し、ブラインド／アンティが引かれます。' +
+    '他卓・エントリー・バランシングも進みます</div></div>';
+  renderStatus();
+  restartTickTimer();
+  catchUp.timer = setInterval(checkCatchUpDone, 25);
+  updateDebugMenu();
   return true;
 }
 function endCatchUp(){
@@ -8753,9 +8921,13 @@ function endCatchUp(){
     // a hand in progress stays folded (heroAwayHand latch)
     if (!c.prevHeroAway && S.heroAway) setHeroAway(false, true);
     const [sb, bb, ante] = curBlinds();
-    setPhase(S.onBreak ? "ブレイク中" : "不在中の進行を反映しました");
-    setWaitMsg("不在中の進行を反映しました",
-      "約" + Math.max(1, Math.round(c.elapsedV / 60000)) + "分間離席中として進行し、現在 Lv" +
+    const isDebug = c.kind === "debug";
+    setPhase(S.onBreak ? "ブレイク中"
+      : isDebug ? "Lv" + S.level + " スタート" : "不在中の進行を反映しました");
+    setWaitMsg(isDebug ? "早送り完了" : "不在中の進行を反映しました",
+      (isDebug ? "次レベルまで早送りしました。現在 Lv"
+        : "約" + Math.max(1, Math.round(c.elapsedV / 60000)) +
+          "分間離席中として進行し、現在 Lv") +
       S.level + "（" + fmt(sb) + "-" + fmt(bb) + "／アンティ" + fmt(ante) +
       "）、あなたのスタックは " + fmt(hero().stack) + " です" +
       (S.heroAwayHand && S.heroHandActive ? "。このハンドはフォールド済みで、次のハンドから復帰します" : ""));
@@ -8764,6 +8936,7 @@ function endCatchUp(){
     btnDiscSnapNext = true;
     renderSeats(); renderHeroCards(false); renderStatus(); renderPot();
   }
+  updateDebugMenu();
 }
 document.addEventListener("visibilitychange", () => {
   if (TEST || !S.started || S.ended) return;
@@ -8865,6 +9038,9 @@ function tickInner(){
   updateImbalanceClock();
   attemptBalanceTick();
   renderStatus();
+  // end a replay from the tick as well as its own timer, so the
+  // fast-forward stops at its target even if that timer is late
+  if (catchUp && catchUpDone()) endCatchUp();
 }
 async function doBreak(){
   S.onBreak = true; S.pendingBreak = false;
@@ -9471,6 +9647,49 @@ async function runCountdown(token){
 $("startBtn").addEventListener("click", startTournament);
 $("againBtn").addEventListener("click", () => location.reload());
 $("awayBtn").addEventListener("click", () => setHeroAway(!S.heroAway));
+
+/* ---------- debug corner menu ---------- */
+function updateDebugMenu(){
+  const ffBtn = $("debugFfBtn"), revealBtn = $("debugRevealBtn");
+  if (!ffBtn || !revealBtn) return;
+  const t = catchUp ? null : debugFastForwardTarget();
+  ffBtn.disabled = !t;
+  $("debugFfState").textContent = catchUp
+    ? (catchUp.kind === "debug" ? "早送り中" : "進行中")
+    : t ? "Lv" + t.level + "へ" : "—";
+  revealBtn.setAttribute("aria-checked", debugReveal ? "true" : "false");
+  $("debugRevealState").textContent = debugReveal ? "ON" : "OFF";
+  $("debugBtn").classList.toggle("reveal-on", debugReveal);
+}
+function setDebugMenuOpen(open){
+  $("debugMenu").hidden = !open;
+  $("debugBtn").setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) updateDebugMenu();
+}
+function setDebugReveal(on){
+  debugReveal = !!on;
+  updateDebugMenu();
+  if (catchUp) return; // the replay renders nothing; state applies at its end
+  renderSeats();
+  // the hero's own cards only change when they were face-down (away)
+  if (S.heroAwayHand) renderHeroCards(false);
+}
+$("debugBtn").addEventListener("click", e => {
+  e.stopPropagation();
+  setDebugMenuOpen($("debugMenu").hidden);
+});
+$("debugFfBtn").addEventListener("click", () => {
+  setDebugMenuOpen(false);
+  beginDebugFastForward();
+});
+$("debugRevealBtn").addEventListener("click", () => setDebugReveal(!debugReveal));
+document.addEventListener("click", e => {
+  if (!$("debugMenu").hidden && !$("debugWrap").contains(e.target))
+    setDebugMenuOpen(false);
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !$("debugMenu").hidden) setDebugMenuOpen(false);
+});
 $("seatOutBtn").addEventListener("click", () => {
   if (!S.started || S.ended || catchUp) return;
   showModal("チップ放棄してシートアウトしますか？",
@@ -9485,6 +9704,8 @@ if (TEST){
     started:S.started, ended:S.ended, struct:S.struct ? S.struct.key : null,
     level:S.level, onBreak:S.onBreak, pendingBreak:S.pendingBreak,
     catchUp:!!catchUp, lastAwayMin:S.lastAwayMin, curSpeed,
+    debugReveal, debugFastForward:!!(catchUp && catchUp.kind === "debug"),
+    debugTargetLevel:catchUp ? (catchUp.targetLevel || null) : null,
     levelMin:S.struct ? S.struct.levelMin(S.level) : null,
     breaksAfter:S.struct ? S.struct.breaksAfter : null,
     regClose:S.struct ? S.struct.regClose : null,
