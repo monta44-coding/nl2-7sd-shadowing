@@ -742,7 +742,7 @@
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-23-debug-ff-reveal</p>
+    <p class="build-tag">build 2026-12-25-timer-seconds-aligned</p>
 
   </section>
 
@@ -910,6 +910,14 @@ function sleep(vms){
 }
 function elapsedStr(ms){
   const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
+  return (h > 0 ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(ss).padStart(2, "0");
+}
+// Remaining-time displays all round UP to the next whole second, the
+// same as clockStr, so the main clock, NEXT BREAK and REG CLOSE show
+// the same seconds at the same instant instead of sitting 1s apart.
+function remainStr(ms){
+  const s = Math.max(0, Math.ceil(ms / 1000));
   const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
   return (h > 0 ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(ss).padStart(2, "0");
 }
@@ -3871,7 +3879,7 @@ function renderStatus(){
     $("ckNext").textContent = fmt(nsb) + "-" + fmt(nbb) + " ANTE " + fmt(nante);
     const bi = breakInMs();
     $("ckBreak").textContent = bi < 0 ? "予定なし"
-      : elapsedStr(Math.max(0, bi + Math.min(0, vnow())));
+      : remainStr(Math.max(0, bi + Math.min(0, vnow())));
   } else if (S.onBreak){
     $("ckLevel").textContent = "BREAK";
     $("ckClock").textContent = clockStr(S.breakEndAt - vnow());
@@ -3894,7 +3902,7 @@ function renderStatus(){
     $("ckAnte").textContent = "BB ANTE " + fmt(ante);
     $("ckNext").textContent = fmt(nsb) + "-" + fmt(nbb) + " ANTE " + fmt(nante);
     const bi = breakInMs();
-    $("ckBreak").textContent = bi < 0 ? "予定なし" : elapsedStr(bi);
+    $("ckBreak").textContent = bi < 0 ? "予定なし" : remainStr(bi);
   }
   const rem = remaining();
   const avg = rem ? Math.round((totalChips() + S.pot) / rem) : 0;
@@ -3931,7 +3939,7 @@ function renderStatus(){
   // stays put and reads CLOSED once the deadline has passed
   const regMs = msToRegClose();
   $("ckReg").textContent = regMs <= 0 ? "CLOSED"
-    : isFinite(regMs) ? elapsedStr(regMs) : "-";
+    : isFinite(regMs) ? remainStr(regMs) : "-";
   const h = hero();
   // the hero stack/BB lives in the hand panel below, not the clock bar;
   // on a re-entry it stays blank until the stack is handed over
