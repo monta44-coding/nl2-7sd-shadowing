@@ -759,7 +759,7 @@
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-25-button-rotation-fix-dbg-log-jump</p>
+    <p class="build-tag">build 2026-12-26-headsup-draw-order-fix</p>
 
   </section>
 
@@ -7164,23 +7164,28 @@ function collectHands(order){
   renderSeats(); renderHeroCards(false);
 }
 /* ---------- the draw, in live order ----------
-   Stage 1 — declarations: from the SB seat clockwise (heads-up the
-   SB is the button), each remaining player declares a count and
-   pushes the discards forward. Nobody receives a card yet; every
+   Stage 1 — declarations: from the seat left of the button
+   clockwise, each remaining player declares a count and pushes
+   the discards forward. That is the SB seat at a full table, but
+   heads-up the button is the SB, so the BB declares first and
+   the BTN/SB declares last, in position. A dead SB likewise
+   starts at the BB. Nobody receives a card yet; every
    pushed-forward group stays in front of its seat until stage 2.
    Stage 2 — burn and delivery: the dealer counts the stub and
    applies TDA 2026 RP-25 if it is short, burns one card (unless
-   the procedure says not to), then deals replacements from the SB
-   side in push-and-pull motion, pulling each player's discards
-   into the muck as their new cards arrive. */
+   the procedure says not to), then deals replacements in the
+   same order (left of the button first) in push-and-pull motion,
+   pulling each player's discards into the muck as their new
+   cards arrive. */
 async function runDrawPhase(order){
-  const hu = order.length === 2 && order[0].posLabel === "BTN/SB";
-  let sbIndex = order.findIndex(pl => pl.posLabel === "SB" ||
+  const btnIndex = order.findIndex(pl => pl.posLabel === "BTN" ||
     pl.posLabel === "BTN/SB");
-  if (sbIndex < 0) sbIndex = order.findIndex(pl => pl.posLabel === "BB");
-  if (sbIndex < 0) sbIndex = hu ? 0 : 1;
-  const drawStartLabel = order[sbIndex] && order[sbIndex].posLabel === "BB" ? "BB" : "SB";
-  const drawOrder = order.map((_, i) => order[(sbIndex + i) % order.length])
+  let startIndex = btnIndex >= 0 ? (btnIndex + 1) % order.length
+    : order.findIndex(pl => pl.posLabel === "SB");
+  if (startIndex < 0) startIndex = order.findIndex(pl => pl.posLabel === "BB");
+  if (startIndex < 0) startIndex = 1 % order.length;
+  const drawStartLabel = order[startIndex] && order[startIndex].posLabel === "BB" ? "BB" : "SB";
+  const drawOrder = order.map((_, i) => order[(startIndex + i) % order.length])
     .filter(p => !p.folded);
   const declarations = [];
   // declarations: discard/pat selection only — no fold pre-selection
@@ -7972,10 +7977,11 @@ async function playHeroHand(){
     if (S.ended) return;
   }
   if (active.length > 1){
-    // Two stages, exactly like live: everyone declares from the SB
-    // side with discards pushed forward, then the dealer burns
-    // (TDA 2026 RP-25 if the stub is short) and delivers the
-    // replacements from the SB side in push-and-pull motion.
+    // Two stages, exactly like live: everyone declares from the
+    // seat left of the button (SB side; heads-up the BB, with the
+    // BTN/SB last) with discards pushed forward, then the dealer
+    // burns (TDA 2026 RP-25 if the stub is short) and delivers
+    // the replacements in the same order in push-and-pull motion.
     const drawn = await runDrawPhase(order);
     if (!drawn || S.ended) return;
     active = order.filter(p => !p.folded);
@@ -8000,8 +8006,10 @@ async function playHeroHand(){
     S.bettingPhase = "post"; S.currentBetRound = 0;
     S.heroActedThisRound = false;
     setPhase("ポストドロー");
-    // SB side first (HU: BB; dead SB: BB)
-    let firstPost = order.findIndex(pl => pl.posLabel === "SB");
+    // Left of the button first (SB side; heads-up the BB acts
+    // first and the BTN/SB last, in position; dead SB: BB)
+    let firstPost = order.length === 2 ? 1
+      : order.findIndex(pl => pl.posLabel === "SB");
     if (firstPost < 0) firstPost = order.findIndex(pl => pl.posLabel === "BB");
     if (firstPost < 0) firstPost = 1 % order.length;
     if (heroIsFirstPostActor()){
@@ -11684,9 +11692,11 @@ if (TEST){
       run("all-pat", {stub:17, burns:0, muck:0}, 0, false)
     ];
   };
-  /* Full draw phase on a staged table: SB declares first, every
-     discard stays forward, then burn/reshuffle and SB-first
-     push-and-pull delivery. kind: normal|A|B|Bburn|C|exposed */
+  /* Full draw phase on a staged table: the seat left of the
+     button declares first (SB; heads-up the BB, BTN/SB last),
+     every discard stays forward, then burn/reshuffle and
+     push-and-pull delivery in the same order.
+     kind: normal|A|B|Bburn|C|exposed|hu|sbFold|extreme */
   window.__stageDrawScenario = async (kind) => {
     S.suppressMainLoop = true; // deterministic scenario: no live hand interleaves
     const hu = kind === "hu";
