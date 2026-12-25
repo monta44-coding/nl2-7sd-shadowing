@@ -430,7 +430,9 @@
      top-left corner, clear of every fixed seat slot and far from
      the action row, so it never draws the eye or catches a tap
      meant for play. The menu drops below it only while open. */
-  #debugWrap{position:absolute;left:8px;top:8px;z-index:8}
+  /* above the FT photo overlay (z-index:20) too, so the DBG
+     menu stays reachable during the photo break */
+  #debugWrap{position:absolute;left:8px;top:8px;z-index:30}
   #debugBtn{min-height:0;height:21px;padding:0 8px;border-radius:999px;
     border:1px solid rgba(224,192,106,.32);background:rgba(9,17,12,.34);
     color:rgba(232,205,125,.68);font-size:8.5px;font-weight:800;
@@ -451,6 +453,21 @@
   .debug-item:disabled{opacity:.38;cursor:default}
   .debug-item .state{font-size:10.5px;color:#e8cd7d;font-weight:800}
   .debug-note{font-size:10px;color:#b9c4b2;line-height:1.5;padding:3px 8px 6px}
+  /* event log inside the DBG menu only: chronological text the
+     user can screenshot, newest at the bottom, scrollable back
+     through the recent events. Never on the normal screen. */
+  #debugMenu.log-open{width:min(340px,calc(100vw - 36px))}
+  #debugLog{border-top:1px solid rgba(201,164,74,.35);margin-top:4px;
+    padding:6px 8px 4px}
+  #debugLog[hidden]{display:none}
+  .debug-log-head{font-size:10px;font-weight:800;color:#e8cd7d;
+    letter-spacing:.06em;margin-bottom:4px}
+  #debugLogBody{max-height:44vh;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    font-size:11px;line-height:1.55;color:#eef2e6;word-break:break-word}
+  #debugLogBody .lg{padding:2px 0;border-bottom:1px solid rgba(244,241,232,.07)}
+  #debugLogBody .lg:last-child{border-bottom:none}
+  #debugLogBody .lt{color:#b9c4b2;font-variant-numeric:tabular-nums;
+    margin-right:6px;white-space:nowrap}
   /* debug reveal: discarded / muck-bound cards sit in their own
      dimmed group beside the held hand, like the pushed-forward
      backs they replace; a folded seat stays readable */
@@ -703,7 +720,7 @@
     <div class="start-notes">
       <p class="sn-lead">実際のライブ大型大会をそのまま再現しています。</p>
       <ul>
-        <li>すべて実時間で進行します。途中保存・ポーズはありません。卓の左上隅の小さな「DBG」ボタンから、次レベルまでの早送りと全ハンド開示ができます。</li>
+        <li>すべて実時間で進行します。途中保存・ポーズはありません。卓の左上隅の小さな「DBG」ボタンから、次レベルまでの早送りと全ハンド開示、イベントログの表示、ファイナルテーブル／ヘッズアップへの即時移行ができます。</li>
         <li>ディーラーのシャッフル・ピッチング、席移動、バランシング、ブレイク、ディーラー交代まで、ライブと同じ時間がかかります。</li>
         <li>自分の番で90秒以上考えると、クロックをかけられることがあります。クロックで自動フォールドしたら離席モードになり、「戻る」で次ハンドから復帰します。</li>
         <li>離席はできますが、ブラインドとアンティは引かれ続けます。チップ放棄でシートアウトもできます。</li>
@@ -742,7 +759,7 @@
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-25-timer-seconds-aligned</p>
+    <p class="build-tag">build 2026-12-25-button-rotation-fix-dbg-log-jump</p>
 
   </section>
 
@@ -790,6 +807,17 @@
           <button type="button" id="debugRevealBtn" class="debug-item"
             role="menuitemcheckbox" aria-checked="false">
             <span>全ハンド開示</span><span class="state" id="debugRevealState">OFF</span></button>
+          <button type="button" id="debugLogBtn" class="debug-item"
+            role="menuitemcheckbox" aria-checked="false">
+            <span>イベントログ</span><span class="state" id="debugLogState">OFF</span></button>
+          <button type="button" id="debugFtBtn" class="debug-item" role="menuitem">
+            <span>いきなりFT</span><span class="state" id="debugFtState">7名</span></button>
+          <button type="button" id="debugHuBtn" class="debug-item" role="menuitem">
+            <span>いきなりヘッズアップ</span><span class="state" id="debugHuState">2名</span></button>
+          <div id="debugLog" hidden>
+            <div class="debug-log-head">直近イベント（時系列・下が最新）</div>
+            <div id="debugLogBody"></div>
+          </div>
           <div class="debug-note">早送り中は離席扱いで進行し、ブラインド／アンティが引かれます。ブレイクを挟む場合は次レベル開始まで進みます。</div>
         </div>
       </div>
@@ -899,6 +927,13 @@ function sleep(vms){
         setTimeout(check, 1000);
         return;
       }
+      // a pending DBG jump (FT / heads-up) finishes the hand or
+      // procedure in progress at high speed instead of tearing
+      // state down mid-sequence: every step still runs in order,
+      // just without the live pacing (the virtual deadline is
+      // waived, or the hand would still take its live minutes),
+      // then the jump applies between hands in the main loop
+      if (S.debugJumpPending){ setTimeout(res, 5); return; }
       const remainV = deadline - vnow();
       if (remainV <= 0){ res(); return; }
       const realMs = remainV / curSpeed;
@@ -1168,7 +1203,7 @@ const S = {
     waitingOpened:0, waitingResolved:0, balanceMoves:0, tableBreaks:0, earlyTablesOpened:0,
     drawNormal:0, drawCaseA:0, drawCaseB:0, drawCaseC:0, drawReshuffles:0, drawBurns:0,
     chipChanges:0, chipExchanges:0, colorUps:0},
-  entryTimes:[], imbalanceSince:0, balanceLog:[], transits:[], balanceTrace:[], moveSeq:0,
+  entryTimes:[], imbalanceSince:0, balanceLog:[], transits:[], balanceTrace:[], moveSeq:0, dbgLog:[],
   entrySchedule:[], entryPlan:null, heroHandActive:false, heroJoinWaitUntil:0, dealerLog:[], heroDealerGreetPending:false,
   handNo:0, heroHands:0, heroMaxStack:START_STACK,
   pot:0, phase:"", actingId:-1,
@@ -1188,7 +1223,7 @@ const S = {
   shuffleActive:false, shuffleStep:"", shuffleStepLabel:"", shuffleTrace:[],
   prepActive:false, prepStep:"", prepStepLabel:"", seatProcedureTrace:[], buttonDecisionTrace:[],
   cardState:null, dealerCardMode:"", drawTrace:[], chipTrace:[], lastDrawProcedure:null,
-  suppressMainLoop:false,
+  suppressMainLoop:false, debugJumpPending:null,
   heroResolve:null, heroDrawResolve:null, discardSel:new Set(), preFold:false, preCheckFold:false, prePat:false, preActionWindow:false, dealingWindow:false, postDrawWindow:false,
   drawDeclareWindow:false, bettingPhase:null, currentBetRound:0,
   heroActedThisRound:false, heroActedAt:0,
@@ -1234,7 +1269,22 @@ function openBaseBB(){
   return pts[pts.length - 1][1];
 }
 const regOpen = () => S.struct && S.level <= S.struct.regClose && !S.ended;
-function log(){ /* no on-screen history: like real play, you remember it yourself */ }
+/* No on-screen history in normal play: like live, you remember
+   it yourself. System events are still kept in a small ring
+   buffer that only the DBG menu's event log shows, so a button
+   move / seating / bust can be checked after the fact. */
+function dbgName(p){ return p && p.isHero ? "あなた" : p ? p.name : "?"; }
+function dbgEvent(msg){
+  if (!S.dbgLog) S.dbgLog = [];
+  const s = Math.max(0, Math.floor(vnow() / 1000));
+  const t = Math.floor(s / 3600) + ":" +
+    String(Math.floor(s / 60) % 60).padStart(2, "0") + ":" +
+    String(s % 60).padStart(2, "0");
+  S.dbgLog.push({t, level:S.level, msg});
+  if (S.dbgLog.length > 160) S.dbgLog.splice(0, S.dbgLog.length - 160);
+  if (!catchUp) renderDebugLog();
+}
+function log(msg, kind){ if (kind === "sys" && msg) dbgEvent(msg); }
 /* Shrink a centre message's font (in 0.5px steps) until the whole
    wrapped text fits its reserved area: long dealer / balancing /
    hand-for-hand messages stay fully readable instead of being
@@ -1892,6 +1942,12 @@ function performColorUp(players, reason, tableId){
     adjustment, fieldTotal:totalChips() + S.pot,
     expectedChips:START_STACK * S.totalEntries + S.colorUpAdjustment};
   S.lastColorUp = summary;
+  if (reason !== "sample")
+    dbgEvent("カラーアップ" +
+      (summary.denoms.length ? " " + summary.denoms.map(d => fmt(d)).join("・") +
+        "チップ回収" : "") +
+      (summary.introduced25000 ? " 25,000チップ導入" : "") +
+      "（" + (reason === "break" ? "ブレイク中" : "ハンド間") + "）");
   return summary;
 }
 function chipSnapshot(){
@@ -2235,7 +2291,7 @@ const deckPoint = () => pctPoint(50, 42);
 /* fly one graphic across the felt; resolves when it arrives */
 function flyGraphic(html, from, to, durMs, fadeOut){
   return new Promise(resolve => {
-    if (catchUp){ resolve(); return; } // no felt animation in a replay
+    if (catchUp || S.debugJumpPending){ resolve(); return; } // no felt animation in a replay / pending DBG jump
     const layer = $("fxLayer");
     if (!layer || !from || !to){ resolve(); return; }
     const el = document.createElement("div");
@@ -5784,6 +5840,8 @@ function canReentry(p){ return regOpen() && p.reentries < MAX_REENTRY; }
 function handleBust(p, rankAtBust){
   // remove from table; schedule AI reentry or eliminate
   const table = tableById(p.tableId);
+  const bustWhere = table ? " T" + (table.id + 1) + " #" + (p.seatNo || "?") : "";
+  const bustPos = p.posLabel ? "（" + p.posLabel + "）" : "";
   // SB/BB busting leaves a dead small blind next hand: the
   // button advances to the BB (or SB) and nobody posts the SB,
   // so the BB rotation never repeats or skips a player
@@ -5826,7 +5884,7 @@ function handleBust(p, rankAtBust){
       delay = rf(120000, 420000);
     }
     if (toClose > 0) delay = clamp(delay, 15000, Math.max(15000, toClose - 90000));
-    log(p.name + " バスト。リエントリー受付へ向かいました。");
+    log("バスト " + p.name + bustWhere + bustPos + "。リエントリー受付へ向かいました。", "sys");
     sleep(delay).then(() => {
       if (S.ended || !p.pendingReentry) return;
       if (!regOpen()){ p.pendingReentry = false; log(p.name + " は締切のためリエントリーできませんでした。"); return; }
@@ -5840,7 +5898,7 @@ function handleBust(p, rankAtBust){
     });
   } else {
     p.alive = false; clearPlayerChips(p);
-    log(p.name + " 脱落（" + rankAtBust + "位相当）。残り" + remaining() + "名。", "sys");
+    log("脱落 " + p.name + bustWhere + bustPos + "（" + rankAtBust + "位相当）。残り" + remaining() + "名。", "sys");
   }
   S.balancePending = true;
 }
@@ -5988,7 +6046,10 @@ function startTable(t){
     if (pl.entryLabel){
       if (pl.lastAction === "新卓開始待ち") pl.lastAction = pl.entryLabel;
     } else clearSeatStatus(pl); });
-  log("Table " + (t.id + 1) + " がボタン決定のうえ" + t.seats.length + "名で開始しました。", "sys");
+  log("Table " + (t.id + 1) + " がボタン決定のうえ" + t.seats.length + "名で開始しました" +
+    (t.buttonPlayerId >= 0 && S.players[t.buttonPlayerId]
+      ? "（BTN #" + S.players[t.buttonPlayerId].seatNo + " " +
+        dbgName(S.players[t.buttonPlayerId]) + "）" : "") + "。", "sys");
 }
 /* New table, everyone seated in the seats their seat cards gave
    them — the dealer does not decide the seat order. The dealer
@@ -6332,6 +6393,8 @@ function insertAtSeatNo(p, table, seatNo){
   p.buttonWait = false;
   table.seats.push(p.id);
   sortSeatsByNo(table);
+  dbgEvent("着席 " + dbgName(p) + " T" + (table.id + 1) + " #" + seatNo +
+    "（" + (p.entryLabel || "移動") + (table.started ? "" : "・新卓待ち") + "）");
   return table.seats.indexOf(p.id);
 }
 /* Balancing arrival: the worst position an empty seat gives,
@@ -6736,6 +6799,9 @@ function moverLeaves(tr){
       (tr.p.id === from.lastBlindIds.sb || tr.p.id === from.lastBlindIds.bb))
     from.deadSbNext = true;
   tr.p.firstHandPending = false; tr.p.buttonWait = false;
+  dbgEvent("移動 " + dbgName(tr.p) + " " +
+    (from ? "T" + (from.id + 1) + " #" + (tr.p.seatNo || "?") : "受付") +
+    " → T" + (tr.to.id + 1) + "（" + tr.planType + "）");
   if (from) from.seats = from.seats.filter(id => id !== tr.p.id);
   tr.p.tableId = -1;
   tr.p.seatNo = 0; // the reserved destination seat is on the transit
@@ -7758,6 +7824,13 @@ async function playHeroHand(){
   const sbP = deadSb ? null : hu ? order[0] : order[1];
   const bbP = deadSb ? order[1] : hu ? order[1] : order[2];
   table.lastBlindIds = {btn:order[0].id, sb:sbP ? sbP.id : null, bb:bbP.id};
+  dbgEvent("H" + S.handNo + " T" + (table.id + 1) + " " + order.length +
+    "名 ブラインド" + fmt(sb) + "-" + fmt(bb) + "／アンティ" + fmt(ante) +
+    " BTN #" + order[0].seatNo + " " + dbgName(order[0]) +
+    (sbP ? " SB #" + sbP.seatNo + " " + dbgName(sbP) : " SBなし") +
+    " BB #" + bbP.seatNo + " " + dbgName(bbP) +
+    (waiting.length ? " 1回休み:" + waiting.map(pl =>
+      "#" + pl.seatNo + " " + dbgName(pl)).join("・") : ""));
   // First hand of the tournament: the button disc and the
   // SB / BB blinds were already out in front of their seats
   // before the countdown and the BB ante was already sitting in
@@ -7788,9 +7861,7 @@ async function playHeroHand(){
     S.centerPile = pileCopy(pre.centerAntePile);
   }
   S.prePostedFirstHand = null; // consumed or refunded: never twice
-  log("―― ハンド" + S.handNo + "（Lv" + S.level + " " + fmt(sb) + "-" + fmt(bb) + "／アンティ" + fmt(ante) +
-      "、Table " + (table.id + 1) + "・" + order.length + "名" +
-      (deadSb ? "・SBなし" : "") + "）――", "sys");
+  // (the DBG event log's H-line above already records this hand)
   if (deadSb)
     setPhase("SBなし（デッドSB）：BBのみポストします");
   setWaitMsg("", "ディーラーの進行を待っています…");
@@ -7989,6 +8060,8 @@ async function playHeroHand(){
     const rank = remaining();
     await sleep(rf(1600, 2900)); if (S.ended) return; // chip count / qualify
     if (p.isHero){ p.alive = false; S.heroBustRank = rank;
+      dbgEvent("バスト あなた T" + (table.id + 1) + " #" + (p.seatNo || "?") +
+        "（" + rank + "位相当）");
       if (table.lastBlindIds &&
           (p.id === table.lastBlindIds.sb || p.id === table.lastBlindIds.bb))
         table.deadSbNext = true;
@@ -8005,9 +8078,14 @@ async function playHeroHand(){
     // the button advances among established players only: a
     // player who just sat down (or is waiting for the button)
     // never receives it on their first hand, and the SB of the
-    // finished hand is next in the normal rotation
+    // finished hand is next in the normal rotation. The hero is
+    // an established player like everyone else and must stay in
+    // the pool: excluding them made the button jump straight
+    // over the hero's seat every orbit (BTN #6 -> #1 with the
+    // hero at #7), so the hero only ever got the button from a
+    // new table's button decision.
     const pool = eligibleSeated(table)
-      .filter(pl => !pl.isHero && !pl.firstHandPending && !pl.buttonWait);
+      .filter(pl => !pl.firstHandPending && !pl.buttonWait);
     table.nextButtonId = -1;
     if (pool.length){
       const curIdx = pool.findIndex(pl => pl.id === table.buttonId);
@@ -8015,6 +8093,11 @@ async function playHeroHand(){
         : pool.find(pl => (pl.seatNo || 0) > (table.buttonSeatNo || 0)) || pool[0];
       table.nextButtonId = cand.id;
       cand.posLabel = "BTN"; cand.posCat = "BTN";
+      const fromP = S.players[table.buttonId];
+      dbgEvent("ボタン移動 T" + (table.id + 1) + " #" +
+        (table.buttonSeatNo || "?") + " " +
+        (fromP ? dbgName(fromP) : "?") + " → #" + cand.seatNo + " " +
+        dbgName(cand) + "（次ハンドBTN）");
     }
     renderSeats();
   }
@@ -8652,7 +8735,7 @@ async function waitHeroJoinHand(){
   if (!table || !table.started || hero().inTransit){
     S.heroJoinWaitUntil = 0; return;
   }
-  while (!S.ended && vnow() < S.heroJoinWaitUntil){
+  while (!S.ended && !S.debugJumpPending && vnow() < S.heroJoinWaitUntil){
     const leftSec = Math.ceil((S.heroJoinWaitUntil - vnow()) / 1000);
     setPhase("着席済み：進行中のハンドが終わり次第、次のハンドから参加します");
     setWaitMsg("次のハンドから参加",
@@ -8662,7 +8745,7 @@ async function waitHeroJoinHand(){
     await sleep(Math.min(1000, Math.max(0, S.heroJoinWaitUntil - vnow())));
   }
   S.heroJoinWaitUntil = 0;
-  if (S.ended) return;
+  if (S.ended || S.debugJumpPending) return;
   // resolve the hand that was in progress (hero not dealt in),
   // then the main loop deals the hero into the next one
   const t2 = tableById(S.heroTableId);
@@ -8674,7 +8757,7 @@ async function heroWaitingLoop(){
   // buttons, clock keeps running. Returns when the table starts, the
   // hero is moved, or a break begins.
   let shownCount = -1;
-  while (!S.ended && hero().alive){
+  while (!S.ended && !S.debugJumpPending && hero().alive){
     const t = tableById(S.heroTableId);
     if (!t || t.started) return;
     if (t.seats.length >= NEW_TABLE_START && !incomingTo(t.id).length){
@@ -8864,8 +8947,12 @@ function checkCatchUpDone(){
    rolled over, so the target is that level's start. The FT photo
    break stops the clock, so there is nothing to skip there. */
 function debugFastForwardTarget(){
-  if (!S.started || S.ended || !S.struct || S.preStart || S.ftPhoto) return null;
+  if (!S.started || S.ended || !S.struct || S.preStart) return null;
   const now = vnow();
+  // the FT photo break stops the clock, but a debug skip can
+  // still run it out (the level time left is handed back after)
+  if (S.ftPhoto)
+    return {level:S.level, targetV:S.ftPhotoEndAt, slackMs:60000};
   // slackMs: how far past the estimate simulated time may run
   // before vnow() freezes it (the hard cap). A break that only
   // starts once the current hand finishes can end a hand's
@@ -8944,6 +9031,218 @@ function endCatchUp(){
     btnDiscSnapNext = true;
     renderSeats(); renderHeroCards(false); renderStatus(); renderPot();
   }
+  updateDebugMenu();
+}
+/* ---------- debug: jump straight to the FT / heads-up ----------
+   Rebuilds the tournament as the endgame it would have become:
+   registration closed at the expected final entry count, total
+   chips = entries x 30,000 (plus colour-up rounding), stacks
+   spread chip-leader to short, and the level advanced to where
+   the average stack is FT-like (~28BB) or heads-up-like
+   (~40BB) -- never backwards from the current level. The FT
+   jump lands on ftPending, so the normal FT procedure runs
+   (seat line-up, 30-minute photo break with the clock stopped,
+   FT-start announcement; the photo break can be skipped with
+   the DBG fast-forward). Requesting a jump mid-hand folds the
+   hero and finishes the hand / procedure in progress at high
+   speed (sleep caps itself while a jump is pending), then the
+   main loop applies the jump between hands. */
+function debugJumpAvailable(){
+  return !!(S.started && !S.ended && S.struct && !S.preStart &&
+    !catchUp && hero().alive);
+}
+function requestDebugJump(kind){
+  if (!debugJumpAvailable()) return false;
+  S.debugJumpPending = kind;
+  setDebugMenuOpen(false);
+  dbgEvent("DBGジャンプ要求：" +
+    (kind === "ft" ? "いきなりFT（7名）" : "いきなりヘッズアップ（2名）"));
+  clearPreActions();
+  if (S.heroHandActive && hero().inHand && !hero().folded){
+    S.heroAwayHand = true; // this hand is folded away
+    if (S.actingId === 0 && S.heroClock){
+      if (S.drawDeclareWindow && S.heroDrawResolve){
+        S.heroDrawDeadReason = "away";
+        S.heroDrawResolve(hero().stack > 0 ? null : []);
+      } else if (S.heroResolve)
+        S.heroResolve({type:"fold", away:true});
+    }
+  }
+  setPhase(kind === "ft" ? "ファイナルテーブルへ移行します…"
+    : "ヘッズアップへ移行します…");
+  setWaitMsg("DBGジャンプ",
+    "進行中のハンド／手順を終えて、すぐに移行します…");
+  renderSeats(); renderStatus();
+  return true;
+}
+function debugPile(amount){
+  // a realistic endgame stack composition: canonical, then break
+  // big chips down so the seat holds betting granularity
+  const pile = canonicalPile(amount);
+  const breakDown = (from, to, want, keepFrom) => {
+    if (retiredDenom(to)) return;
+    while ((pile[from] || 0) > keepFrom && (pile[to] || 0) < want){
+      pile[from]--;
+      if (!pile[from]) delete pile[from];
+      pile[to] = (pile[to] || 0) + from / to;
+    }
+  };
+  breakDown(25000, 5000, 10, 1);
+  breakDown(5000, 1000, 6, 5);
+  breakDown(1000, 500, 6, 5);
+  breakDown(500, 100, 6, 4);
+  return pile;
+}
+function applyDebugJump(kind){
+  const n = kind === "ft" ? FT_SIZE : 2;
+  S.debugJumpPending = null;
+  // final field: registration closed at the expected total
+  S.totalEntries = Math.max(S.totalEntries, S.entryTarget || 77);
+  S.stats.newEntries = S.entrySchedule.length;
+  let totalChipsTarget = S.totalEntries * START_STACK +
+    (S.colorUpAdjustment || 0);
+  // level where the average stack matches the stage, never back
+  const targetAvgBB = kind === "ft" ? 28 : 40;
+  let level = Math.max(S.level, S.struct.regClose + 1), bestDiff = Infinity;
+  for (let lv = level; lv <= 32; lv++){
+    const avgBB = totalChipsTarget / n / blindsAt(lv)[1];
+    const diff = Math.abs(avgBB - targetAvgBB);
+    if (diff < bestDiff){ bestDiff = diff; level = lv; }
+    if (avgBB < targetAvgBB) break;
+  }
+  S.level = level;
+  S.announcedLevel = level;
+  S.levelEndAt = vnow() + levelDurationMs(level) * rf(0.35, 0.85);
+  S.onBreak = false; S.pendingBreak = false;
+  S.handForHand = false; S.h4hAnnounced = false; S.h4hOtherEndAt = 0;
+  S.ftPhoto = false; $("ftPhoto").hidden = true;
+  S.heroAway = false; S.heroAwayHand = false; S.heroButtonWaitHand = false;
+  updateAwayUI();
+  S.heroJoinWaitUntil = 0; S.balancePending = false;
+  S.transits = []; S.imbalanceSince = 0;
+  S.heroHandActive = false; S.firstHandPending = false;
+  S.prePostedFirstHand = null;
+  S.pot = 0; S.centerPot = 0; S.centerPile = {}; S.chipsInFlight = 0;
+  S.inFlightPile = {}; S.changeInFlight = 0; S.changeInFlightPile = {};
+  S.nettedInFlight = 0; S.potLayers = null; S.potLayerPiles = null;
+  S.potLayerLabels = null; S.handOrder = []; S.heroSlots = [];
+  S.cardState = null; S.dealerCardMode = ""; S.deckVisible = false;
+  S.shuffleActive = false; S.prepActive = false;
+  S.bettingPhase = null; S.drawDeclareWindow = false;
+  S.dealingWindow = false; S.postDrawWindow = false;
+  S.preActionWindow = false; S.heroClock = null; S.actingId = -1;
+  clearPreActions();
+  // colour-ups that would already have happened by this level
+  if (!S.colorUpDone) S.colorUpDone = {};
+  colorUpDenoms(level).forEach(d => { S.colorUpDone[d] = true; });
+  if (blindsAt(level)[1] >= BIG_CHIP_BB) S.chip25000Introduced = true;
+  // opponents: current table first, then the rest of the field
+  const heroTable = tableById(S.heroTableId);
+  const atHeroTable = new Set(heroTable ? heroTable.seats : []);
+  const pool = S.players.filter(pl => !pl.isHero).sort((a, b) =>
+    (atHeroTable.has(b.id) - atHeroTable.has(a.id)) ||
+    ((b.alive ? 1 : 0) - (a.alive ? 1 : 0)) ||
+    ((b.entered ? 1 : 0) - (a.entered ? 1 : 0)) || a.id - b.id);
+  const opponents = pool.slice(0, n - 1);
+  const seated = [hero()].concat(opponents);
+  // stacks: leader-to-short spread, hero in the middle of it
+  const unit = currentChipUnit(level);
+  // keep the total an exact multiple of the chip unit so every
+  // stack's physical pile sums exactly to the stack
+  totalChipsTarget = Math.floor(totalChipsTarget / unit) * unit;
+  S.colorUpAdjustment = totalChipsTarget - S.totalEntries * START_STACK;
+  let shares;
+  if (kind === "ft"){
+    shares = [0.295, 0.215, 0.165, 0.13, 0.09, 0.06, 0.045]
+      .map(s => s * rf(0.85, 1.15)).sort((a, b) => b - a);
+    const sum = shares.reduce((a, b) => a + b, 0);
+    shares = shares.map(s => s / sum);
+    const heroIdx = ri(1, 4);
+    const heroShare = shares.splice(heroIdx, 1)[0];
+    shares = [heroShare].concat(shuffleArr(shares));
+  } else {
+    const heroShare = rf(0.38, 0.62);
+    shares = [heroShare, 1 - heroShare];
+  }
+  const stacks = shares.map(s =>
+    Math.max(unit * 10, Math.round(totalChipsTarget * s / unit) * unit));
+  // exact total: the difference lands on the biggest stack
+  const diff = totalChipsTarget - stacks.reduce((a, b) => a + b, 0);
+  const leaderIdx = stacks.indexOf(Math.max(...stacks));
+  stacks[leaderIdx] += diff;
+  // everyone else is out; the seated players are redrawn 1-7
+  const seatNos = shuffleArr([1, 2, 3, 4, 5, 6, 7]).slice(0, n)
+    .sort((a, b) => a - b);
+  const seatOf = new Map();
+  shuffleArr(seated.slice()).forEach((pl, i) => seatOf.set(pl.id, seatNos[i]));
+  S.players.forEach(pl => {
+    const idx = seated.indexOf(pl);
+    pl.pendingSeat = false; pl.pendingReentry = false;
+    pl.inTransit = null; pl.inHand = false; pl.folded = false;
+    pl.cards = []; pl.posLabel = ""; pl.posCat = ""; pl.lastAction = "";
+    pl.entryLabel = ""; pl.betRound = 0; pl.contrib = 0;
+    pl.deadContrib = 0; pl.blindPosted = 0; pl.blindCollected = 0;
+    pl.frontChips = 0; pl.frontPile = {}; pl.pendingChange = null;
+    pl.anteFront = 0; pl.anteFrontPile = {}; pl.blindPayment = null;
+    pl.chipLabel = null; pl.procedureUntil = 0; pl.procedureStage = "";
+    pl.seatProcedurePending = false; pl.seatProcedureQueuedAt = 0;
+    pl.entryProcedureDone = true; pl.justSeated = false;
+    pl.firstHandPending = false; pl.buttonWait = false;
+    pl.drawCount = null; pl.showCards = false; pl.wasAggressor = false;
+    if (idx >= 0){
+      pl.alive = true; pl.entered = true;
+      pl.tableId = S.heroTableId;
+      pl.seatNo = seatOf.get(pl.id);
+      pl.seatedAt = vnow() - rf(20, 50) * 60000;
+      pl.stack = stacks[idx];
+      pl.chips = debugPile(pl.stack);
+    } else {
+      pl.alive = false; pl.tableId = -1; pl.seatNo = 0;
+      clearPlayerChips(pl);
+    }
+    resetVis(pl);
+  });
+  S.heroMaxStack = Math.max(S.heroMaxStack, hero().stack);
+  const seats = seated.map(pl => pl.id)
+    .sort((a, b) => S.players[a].seatNo - S.players[b].seatNo);
+  const btnIdx = ri(0, seats.length - 1);
+  const btnP = S.players[seats[btnIdx]];
+  S.tables = [{id:S.heroTableId, seats,
+    buttonId:seats[(btnIdx + seats.length - 1) % seats.length],
+    nextButtonId:btnP.id, buttonSeatNo:btnP.seatNo,
+    buttonPlayerId:null, buttonDecisionPending:false,
+    buttonRevealed:true, deadSbNext:false, lastBlindIds:null,
+    started:true, waitingSince:0, fourSince:0, crossedBreak:false,
+    deckReady:true, nextHandAt:vnow(),
+    nextDealerAt:vnow() + rf(60, 90) * 60000, dealerChangeUntil:0}];
+  btnDiscSnapNext = true;
+  const [sb, bb, ante] = curBlinds();
+  const avg = Math.round(totalChipsTarget / n);
+  if (kind === "ft"){
+    S.ftPending = true; S.finalTable = false; S.ftPlayers = [];
+  } else {
+    S.ftPending = false; S.finalTable = true; S.ftPlayers = [];
+  }
+  dbgEvent("DBGジャンプ完了：" +
+    (kind === "ft" ? "ファイナルテーブル 7名" : "ヘッズアップ 2名") +
+    " Lv" + level + " ブラインド" + fmt(sb) + "-" + fmt(bb) +
+    "／アンティ" + fmt(ante) + " 総チップ" + fmt(totalChipsTarget) +
+    "（" + S.totalEntries + "エントリー）平均" + fmt(avg) +
+    "（" + (avg / bb).toFixed(1) + "BB）");
+  dbgEvent("スタック " + seats.map(id => {
+    const pl = S.players[id];
+    return "#" + pl.seatNo + " " + dbgName(pl) + " " + fmt(pl.stack) +
+      "（" + (pl.stack / bb).toFixed(1) + "BB）";
+  }).join(" / ") + " BTN #" + btnP.seatNo + " " + dbgName(btnP));
+  log(kind === "ft" ? "ファイナルテーブル確定（7名）。" : "ヘッズアップ開始。", "sys");
+  setPhase(kind === "ft" ? "ファイナルテーブル確定（7名）"
+    : "ヘッズアップ開始（残り2名）");
+  setWaitMsg(kind === "ft" ? "ファイナルテーブル" : "ヘッズアップ",
+    "Lv" + level + "（" + fmt(sb) + "-" + fmt(bb) + "／アンティ" +
+    fmt(ante) + "）、平均スタック " + fmt(avg) + "（" +
+    (avg / bb).toFixed(1) + "BB）、あなたのスタックは " +
+    fmt(hero().stack) + " です");
+  renderSeats(); renderHeroCards(false); renderStatus(); renderPot();
   updateDebugMenu();
 }
 document.addEventListener("visibilitychange", () => {
@@ -9113,7 +9412,7 @@ async function doBreak(){
     setWaitMsg("ブレイク中", steps[i]);
     renderStatus(); renderSeats();
     const stepEnd = vnow() + BREAK_MIN * 60000 / steps.length;
-    while (!S.ended && vnow() < stepEnd){
+    while (!S.ended && !S.debugJumpPending && vnow() < stepEnd){
       processEntries();
       processPendingSeats();
       for (const t of S.tables){
@@ -9127,6 +9426,7 @@ async function doBreak(){
       await sleep(Math.min(5000, Math.max(0, stepEnd - vnow())));
     }
     if (S.ended) return;
+    if (S.debugJumpPending){ S.onBreak = false; return; }
   }
   S.onBreak = false;
   // decks are prepared during the break: play resumes straight
@@ -9178,7 +9478,7 @@ async function finishH4hRound(){
   if (vnow() < S.h4hOtherEndAt && !S.ended){
     setPhase("ハンドフォーハンド：他卓の終了を待っています");
     renderSeats();
-    while (!S.ended && vnow() < S.h4hOtherEndAt){
+    while (!S.ended && !S.debugJumpPending && vnow() < S.h4hOtherEndAt){
       const left = Math.max(0, S.h4hOtherEndAt - vnow());
       setWaitMsg("ハンドフォーハンド：他卓の終了を待っています",
         "他卓のハンドが終わるまで次のハンドは始まりません（目安あと"
@@ -9187,7 +9487,7 @@ async function finishH4hRound(){
       await sleep(Math.min(1000, left));
     }
   }
-  if (S.ended) return;
+  if (S.ended || S.debugJumpPending) return;
   const other = S.tables.find(t => t.id !== S.heroTableId && t.started
     && t.seats.length >= 2);
   if (other) backgroundHand(other); // busts land now, together with ours
@@ -9198,7 +9498,7 @@ async function runFinalTablePhoto(){
   // Seat draw first: consolidate to one table and wait until every
   // mover has actually arrived, so the line-up shown is final.
   let guard = 0;
-  while (!S.ended && guard++ < 20
+  while (!S.ended && !S.debugJumpPending && guard++ < 20
       && (S.tables.filter(t => t.seats.length > 0).length > 1
           || activeTransits().length > 0)){
     setPhase("ファイナルテーブル席決め中");
@@ -9206,10 +9506,10 @@ async function runFinalTablePhoto(){
       "全員がファイナルテーブルへ移動しています…");
     renderSeats();
     await balanceTables();
-    if (S.ended) return;
+    if (S.ended || S.debugJumpPending) return;
     if (activeTransits().length) await sleep(5000);
   }
-  if (S.ended) return;
+  if (S.ended || S.debugJumpPending) return;
   const table = tableById(S.heroTableId);
   const [, bb] = curBlinds();
   if (table){ ensureSeatNos(table);
@@ -9241,14 +9541,14 @@ async function runFinalTablePhoto(){
     + "<small>" + f.bb + "BB</small></span></div>").join("");
   $("ftPhoto").hidden = false;
   renderSeats(); renderStatus();
-  while (!S.ended && vnow() < S.ftPhotoEndAt){
+  while (!S.ended && !S.debugJumpPending && vnow() < S.ftPhotoEndAt){
     $("ftCount").textContent = clockStr(S.ftPhotoEndAt - vnow());
     renderStatus();
     await sleep(Math.min(1000, Math.max(0, S.ftPhotoEndAt - vnow())));
   }
   $("ftPhoto").hidden = true;
   S.ftPhoto = false;
-  if (S.ended) return;
+  if (S.ended || S.debugJumpPending) return;
   S.levelEndAt = vnow() + levelLeft; // clock resumes where it stopped
   S.tables.forEach(t => { t.deckReady = true;
     if (t.nextDealerAt) t.nextDealerAt += FT_PHOTO_MS; });
@@ -9283,6 +9583,10 @@ async function mainLoop(){
 }
 async function mainLoopInner(){
   while (!S.ended){
+    // DBG jump (FT / heads-up): applied between hands, before
+    // anything else -- the FT jump then runs the normal FT
+    // procedure (photo break) from ftPending below
+    if (S.debugJumpPending){ applyDebugJump(S.debugJumpPending); continue; }
     if (remaining() <= 1 && hero().alive &&
         (!regOpen() || S.totalEntries >= S.entryTarget)){ finish("優勝", 1); return; }
     if (!hero().alive){
@@ -9437,6 +9741,7 @@ async function mainLoopInner(){
     if (S.ended) return;
     await waitHeroJoinHand();
     if (S.ended) return;
+    if (S.debugJumpPending) continue; // jump instead of dealing
     // hand-for-hand: both tables deal together; the next hand on
     // either table waits until both have finished this one
     const h4h = S.handForHand && remaining() === FT_SIZE + 1;
@@ -9600,6 +9905,7 @@ function startTournament(){
   S.shuffleActive = false; S.shuffleStep = ""; S.shuffleStepLabel = "";
   S.shuffleTrace = [];
   S.prepActive = false; S.prepStep = ""; S.prepStepLabel = ""; S.seatProcedureTrace = []; S.buttonDecisionTrace = [];
+  S.dbgLog = []; S.debugJumpPending = null;
   S.deckVisible = true; S.dealerCardMode = "ready"; // deck prepared, waiting
   S.heroSlots = []; S.pot = 0; S.centerPot = 0; S.centerPile = {};
   S.centerChipLabel = ""; S.chipLabelLog = [];
@@ -9657,6 +9963,39 @@ $("againBtn").addEventListener("click", () => location.reload());
 $("awayBtn").addEventListener("click", () => setHeroAway(!S.heroAway));
 
 /* ---------- debug corner menu ---------- */
+let debugLogOpen = false;
+function renderDebugLog(){
+  const panel = $("debugLog"), body = $("debugLogBody");
+  if (!panel || !body || panel.hidden) return;
+  const entries = S.dbgLog || [];
+  body.textContent = "";
+  if (!entries.length){
+    const d = document.createElement("div"); d.className = "lg";
+    d.textContent = "（まだイベントがありません）";
+    body.appendChild(d);
+    return;
+  }
+  for (const e of entries){
+    const d = document.createElement("div"); d.className = "lg";
+    const lt = document.createElement("span"); lt.className = "lt";
+    lt.textContent = e.t + " Lv" + e.level;
+    d.appendChild(lt);
+    d.appendChild(document.createTextNode(e.msg));
+    body.appendChild(d);
+  }
+  body.scrollTop = body.scrollHeight; // newest at the bottom
+}
+function setDebugLogOpen(open){
+  debugLogOpen = !!open;
+  const panel = $("debugLog"), menu = $("debugMenu");
+  if (panel) panel.hidden = !debugLogOpen;
+  if (menu) menu.classList.toggle("log-open", debugLogOpen);
+  const btn = $("debugLogBtn");
+  if (btn) btn.setAttribute("aria-checked", debugLogOpen ? "true" : "false");
+  const st = $("debugLogState");
+  if (st) st.textContent = debugLogOpen ? "ON" : "OFF";
+  if (debugLogOpen) renderDebugLog();
+}
 function updateDebugMenu(){
   const ffBtn = $("debugFfBtn"), revealBtn = $("debugRevealBtn");
   if (!ffBtn || !revealBtn) return;
@@ -9668,6 +10007,11 @@ function updateDebugMenu(){
   revealBtn.setAttribute("aria-checked", debugReveal ? "true" : "false");
   $("debugRevealState").textContent = debugReveal ? "ON" : "OFF";
   $("debugBtn").classList.toggle("reveal-on", debugReveal);
+  const jumpOk = debugJumpAvailable() && !S.debugJumpPending;
+  const ftBtn = $("debugFtBtn"), huBtn = $("debugHuBtn");
+  if (ftBtn) ftBtn.disabled = !jumpOk;
+  if (huBtn) huBtn.disabled = !jumpOk;
+  if (debugLogOpen) renderDebugLog();
 }
 function setDebugMenuOpen(open){
   $("debugMenu").hidden = !open;
@@ -9691,6 +10035,9 @@ $("debugFfBtn").addEventListener("click", () => {
   beginDebugFastForward();
 });
 $("debugRevealBtn").addEventListener("click", () => setDebugReveal(!debugReveal));
+$("debugLogBtn").addEventListener("click", () => setDebugLogOpen(!debugLogOpen));
+$("debugFtBtn").addEventListener("click", () => requestDebugJump("ft"));
+$("debugHuBtn").addEventListener("click", () => requestDebugJump("hu"));
 document.addEventListener("click", e => {
   if (!$("debugMenu").hidden && !$("debugWrap").contains(e.target))
     setDebugMenuOpen(false);
@@ -9713,6 +10060,7 @@ if (TEST){
     level:S.level, onBreak:S.onBreak, pendingBreak:S.pendingBreak,
     catchUp:!!catchUp, lastAwayMin:S.lastAwayMin, curSpeed,
     debugReveal, debugFastForward:!!(catchUp && catchUp.kind === "debug"),
+    dbgLog:(S.dbgLog || []).slice(-60),
     debugTargetLevel:catchUp ? (catchUp.targetLevel || null) : null,
     levelMin:S.struct ? S.struct.levelMin(S.level) : null,
     breaksAfter:S.struct ? S.struct.breaksAfter : null,
