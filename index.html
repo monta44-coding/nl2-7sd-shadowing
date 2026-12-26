@@ -686,33 +686,35 @@
   .result-hero .reason{color:var(--gold);font-weight:700;letter-spacing:.14em;font-size:13px}
   .result-hero .rank{font-size:clamp(44px,12vw,72px);font-weight:800;line-height:1.15;margin:6px 0}
   .result-hero .rank small{font-size:.38em;color:var(--muted);font-weight:600}
-  /* final-table in-the-money card, after the live one: white card,
-     thick blue band down the left edge, the placing huge in blue,
-     date / event small underneath and a small mark at the foot.
+  /* final-table in-the-money card, after the live one, on a green
+     base: deep green card, darker green band down the left edge
+     with a thin gold rule, the placing huge in ivory, date / event
+     small underneath and a small gold mark at the foot.
      Generic lettering only -- no real tour name or logo. */
   .ft-result{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:center;
     gap:18px 26px;margin:16px auto 6px}
   .money-card{position:relative;flex:none;width:min(300px,86vw);aspect-ratio:300/392;
-    background:linear-gradient(160deg,#fdfdfa 0%,#f2f3ee 78%,#e8eae2 100%);
-    color:#173a7d;border-radius:4px;overflow:hidden;transform:rotate(-1.4deg);
+    background:linear-gradient(160deg,#33704f 0%,#24563c 55%,#1a4230 100%);
+    color:#f4f1e8;border-radius:4px;overflow:hidden;transform:rotate(-1.4deg);
     box-shadow:0 18px 38px rgba(10,20,14,.38),0 3px 8px rgba(10,20,14,.28),
-      inset 0 0 0 1px rgba(23,58,125,.10);
+      inset 0 0 0 1px rgba(232,205,125,.28),inset 0 1px 0 rgba(255,255,255,.14);
     font-family:"Helvetica Neue",Arial,"Hiragino Kaku Gothic ProN",sans-serif}
   .money-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:15.5%;
-    background:linear-gradient(180deg,#1d4da1,#173a7d)}
+    background:linear-gradient(180deg,#173d2a,#102c1e);
+    border-right:1px solid rgba(201,164,74,.65)}
   .money-card .mc-body{position:absolute;inset:0 0 0 15.5%;display:flex;flex-direction:column;
     align-items:center;text-align:center;padding:13% 7% 9%}
   .money-card .mc-place{font-size:clamp(64px,19vw,92px);font-weight:800;line-height:1;
-    letter-spacing:-.015em;color:#1d4da1}
+    letter-spacing:-.015em;color:#fbf8ec;text-shadow:0 2px 10px rgba(0,0,0,.28)}
   .money-card .mc-date{margin-top:15%;font-size:13px;font-weight:700;letter-spacing:.14em}
   .money-card .mc-event{margin-top:5px;font-size:12.5px;font-weight:700;line-height:1.55;
     letter-spacing:.02em}
   .money-card .mc-sub{margin-top:2px;font-size:11px;font-weight:600;line-height:1.55;
-    color:#3c5a96}
+    color:#c9dcc9}
   .money-card .mc-mark{margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:3px}
   .money-card .mc-mark svg{width:40px;height:40px}
   .money-card .mc-mark .mc-mark-text{font-size:7.5px;font-weight:800;letter-spacing:.22em;
-    text-indent:.22em;color:#173a7d}
+    text-indent:.22em;color:#e8cd7d}
   /* winner's chip tower beside the card: the whole winning stack,
      columns of up to twenty in back / middle / front rows -- the
      tallest at the back centre, shorter toward the front -- so it
@@ -805,7 +807,7 @@
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-26-ft-money-card-chip-tower</p>
+    <p class="build-tag">build 2026-12-26-center-chip-total-fix</p>
 
   </section>
 
@@ -2097,6 +2099,18 @@ function chipColHTML(d, n){
   return '<span class="chipcol" data-denom="' + d + '" data-count="' + n + '">' +
     chips + "</span>";
 }
+/* The pile as drawn next to a stated amount. A physical pile can
+   legitimately hold more than the amount it stands for — a big
+   chip pushed for a smaller bet, its change still owed — but
+   what is drawn beside a number must add up to that number, and
+   never show a denomination larger than the amount itself
+   (a 5,000 chip sitting in a 4,300 centre pot). When the
+   physical pile does not match the stated amount, draw the
+   canonical breakdown of the amount instead; the physical pile
+   and the change accounting behind it are untouched. */
+function exactDisplayPile(pile, amount){
+  return pileSum(pile) === amount ? pile : canonicalPile(amount);
+}
 function chipStackHTML(pileOrAmount, small, maxWidth, maxHeight){
   const pile = typeof pileOrAmount === "number"
     ? canonicalPile(pileOrAmount) : (pileOrAmount || {});
@@ -2299,7 +2313,8 @@ function renderPot(){
     const antePile = S.centerPot > 0
       ? '<span class="pot-pile"><span class="pile-label">アンティ ' +
         fmt(S.centerPot) + "</span>" +
-        chipStackHTML(S.centerPile, false, 84) + "</span>"
+        chipStackHTML(exactDisplayPile(S.centerPile, S.centerPot),
+          false, 84) + "</span>"
       : "";
     gfx.innerHTML = antePile + dealerCardHTML();
     box.textContent = "開始まで " + clockStr(-vnow());
@@ -2326,14 +2341,16 @@ function renderPot(){
       '<span class="pot-pile"><span class="pile-label">' +
       ((S.potLayerLabels && S.potLayerLabels[i]) ||
         (i === 0 ? "メイン" : "サイド")) + " " + fmt(amt) +
-      "</span>" + chipStackHTML(
-        (S.potLayerPiles && S.potLayerPiles[i]) || canonicalPile(amt), true, each) +
+      "</span>" + chipStackHTML(exactDisplayPile(
+        (S.potLayerPiles && S.potLayerPiles[i]) || {}, amt), true, each) +
       "</span>").join(""));
   } else if (S.centerPot > 0){
     // labelled with the total physically in the middle; front bets
     // carry their own seat badges, the line below is the whole pot
     parts.push('<span class="pot-pile"><span class="pile-label">中央 ' + fmt(S.centerPot) +
-      "</span>" + chipStackHTML(S.centerPile, false, rowWidth) + "</span>");
+      "</span>" + chipStackHTML(
+        exactDisplayPile(S.centerPile, S.centerPot), false, rowWidth) +
+      "</span>");
   }
   if (dealer) parts.push(dealer);
   if (S.centerChipLabel)
@@ -2388,10 +2405,17 @@ function frontPilesHTML(p){
     main = pileCopy(p.frontPile);
     pileSubInto(main, p.anteFrontPile || {});
   }
+  // drawn to the declared amounts: an overpaying big chip in
+  // front of the seat (change still owed) is drawn as the exact
+  // breakdown of the bet it stands for, never as a denomination
+  // larger than the bet
   return '<span class="pile-main">' +
-    chipStackHTML(main, true, ante ? 84 : 104) + "</span>" +
+    chipStackHTML(exactDisplayPile(main,
+      Math.max(0, (p.frontChips || 0) - (p.anteFront || 0))),
+      true, ante ? 84 : 104) + "</span>" +
     (ante ? '<span class="pile-ante">' +
-      chipStackHTML(p.anteFrontPile, true, 52) + "</span>" : "");
+      chipStackHTML(exactDisplayPile(p.anteFrontPile, p.anteFront || 0),
+        true, 52) + "</span>" : "");
 }
 function antePilePoint(p){
   const box = betChipsEl(p);
@@ -2911,8 +2935,10 @@ const flyCards = (from, to, n, dur) =>
    into the centre: the overpaying chip is in the centre pile
    now, so the centre pile holds the declared pot plus the
    change owed. Same order of resorts: exact change out of the
-   centre first, then 「あと○○お願いします」, and only when
-   neither works a player-to-player exchange (folded first). */
+   centre first, then 「あと○○お願いします」, then a
+   player-to-player exchange (folded first), and finally the
+   dealer breaking the chip in the centre himself — the change
+   is always handed over here, never left sitting in the pot. */
 async function settleChangeAfterCollect(order, p, payment){
   const change = payment.change;
   const fromCenter = centerPilePoint();
@@ -2948,10 +2974,37 @@ async function settleChangeAfterCollect(order, p, payment){
       {source:"exchange", pullBack:true});
     return true;
   }
-  // Leave it: the change is netted into the pot award. The
-  // player's big chip in the centre is never exchanged just to
-  // manufacture a 釣り display.
-  return false;
+  // Last resort, and it always works: the dealer breaks the big
+  // chip in the centre himself (「両替中」in the middle, as with a
+  // folded blind nobody can break) and hands the change over, so
+  // the centre pile left behind is exactly the centre pot. The
+  // change used to be left netted into the award here, which
+  // left the overpaying chip sitting in the middle — a 5,000
+  // chip drawn in a 4,300 pot, the pile adding up to 7,700
+  // against the 4,300 label. Other players' change still owed
+  // stays in the centre pile (rest covers it) until their turn.
+  const rest = pileSum(S.centerPile) - change;
+  if (rest < S.centerPot) return false; // accounting drift only
+  setCenterChipLabel("両替中");
+  S.stats.chipExchanges++;
+  setPhase("ディーラーが中央で両替してお釣りを返しています…");
+  chipTracePush("change-dealer-exchange", {playerId:p.id,
+    pos:p.posLabel, amount:payment.amount, change,
+    centerBefore:S.centerPot, centerPileBefore:pileCopy(S.centerPile)});
+  renderSeats();
+  await sleep(rf(1200, 1800)); // counting and confirming the exchange
+  if (S.ended){ setCenterChipLabel(""); return true; }
+  const changePile = canonicalPile(change);
+  S.centerPile = canonicalPile(rest);
+  payment.stage = "returning";
+  S.changeInFlight += change;
+  pileAddInto(S.changeInFlightPile, changePile);
+  setCenterChipLabel("");
+  updatePotLayers(order || S.handOrder || []);
+  renderSeats();
+  await finishChange(p, payment, changePile, centerPilePoint(),
+    {source:"dealer-exchange"});
+  return true;
 }
 async function collectFrontChips(order, reason){
   S.handOrder = order;
@@ -3000,7 +3053,11 @@ async function collectFrontChips(order, reason){
   pileAddInto(S.inFlightPile, pileMerge(moves.map(m => m.pile)));
   renderSeats();
   chipTracePush("collect-flight", {reason:reason || "round-closed", amount:total});
-  await Promise.all(moves.map(m => flyChips(m.from, dest, m.pile, 640)));
+  // the chips travel as the exact amounts they stand for, the
+  // same breakdown drawn in front of the seat (an overpaying big
+  // chip is settled out of the centre right after, below)
+  await Promise.all(moves.map(m => flyChips(m.from, dest,
+    exactDisplayPile(m.pile, m.amount), 640)));
   S.chipsInFlight -= total;
   pileSubInto(S.inFlightPile, pileMerge(moves.map(m => m.pile)));
   S.collectedChangeInFlight = 0;
@@ -3143,7 +3200,8 @@ async function collectFoldedBlindWithChange(p, order, amt, payment){
       amount:amt, change, source:"center",
       centerBefore:S.centerPot - amt, pot:S.pot});
     renderSeats();
-    await flyChips(fromFront, centerPilePoint(), payment.paidPile, 520);
+    await flyChips(fromFront, centerPilePoint(),
+      exactDisplayPile(payment.paidPile, amt), 520);
     updatePotLayers(order);
     renderSeats();
     chipTracePush("blind-fold-collect-done", {playerId:p.id, pos:p.posLabel,
@@ -7893,7 +7951,8 @@ async function collectAnteToCenter(info){
   pileAddInto(S.inFlightPile, antePile);
   renderSeats();
   chipTracePush("ante-to-center-flight", {playerId:bbP.id, amount:antePosted});
-  await flyChips(from, centerPilePoint(), antePile, 340);
+  await flyChips(from, centerPilePoint(),
+    exactDisplayPile(antePile, antePosted), 340);
   S.chipsInFlight -= antePosted;
   pileSubInto(S.inFlightPile, antePile);
   S.centerPot += antePosted;
@@ -9928,8 +9987,9 @@ function showModal(title, body, buttons){
   $("modal").hidden = false;
 }
 /* Final-table finish: the in-the-money card from the live event
-   (white card, blue band, placing huge in blue, date and event
-   small underneath), with the winner's whole stack built into a
+   on a green base (deep green card, darker green band, placing
+   huge in ivory, date and event small underneath), with the
+   winner's whole stack built into a
    chip tower beside it. Only for a finish after reaching the FT
    (1st-7th); earlier finishes keep the plain result screen. The
    lettering is generic -- the structure actually played, no real
@@ -9955,10 +10015,10 @@ function renderFtResult(rank){
     '<div class="mc-sub">' + S.struct.name + "／" + S.totalEntries +
     "エントリー<br>ファイナルテーブル</div>" +
     '<div class="mc-mark"><svg viewBox="0 0 48 48" aria-hidden="true">' +
-    '<g fill="none" stroke="#1d4da1" stroke-width="2.6">' +
+    '<g fill="none" stroke="#e8cd7d" stroke-width="2.6">' +
     '<circle cx="24" cy="13" r="8.5"/><circle cx="13" cy="27" r="8.5"/>' +
     '<circle cx="35" cy="27" r="8.5"/><circle cx="24" cy="35" r="8.5"/></g>' +
-    '<circle cx="24" cy="25" r="2.6" fill="#1d4da1"/></svg>' +
+    '<circle cx="24" cy="25" r="2.6" fill="#e8cd7d"/></svg>' +
     '<span class="mc-mark-text">NL 2-7 SINGLE DRAW</span></div>' +
     "</div></div>";
   let tower = "";
