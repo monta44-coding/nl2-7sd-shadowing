@@ -15,6 +15,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#24503a">
+
 <style>
   :root{
     --bg:#dfe5dc; --panel:#f4f1e8; --panel2:#e9e4d4; --ink:#1d2a22; --muted:#5c6a5f;
@@ -820,7 +821,7 @@
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-26-chip-label-flicker-players-fit</p>
+    <p class="build-tag">build 2026-12-27-new-table-shuffle-wash</p>
 
   </section>
 
@@ -6282,7 +6283,14 @@ function startTable(t){
   if (!t || t.started) return;
   t.started = true; t.waitingSince = 0; t.fourSince = 0; t.crossedBreak = false;
   t.waitingForTen = false;
-  t.deckReady = true; // deck prepared while the table was waiting
+  // The deck is NOT ready to deal from: before the button is
+  // decided the dealer shuffles properly (runButtonDecisionIfNeeded
+  // at the hero's table; inside the set-up window elsewhere), the
+  // decision cards come out, and the first hand then opens with
+  // the full between-hands sequence -- collect the decision cards,
+  // wash, build the deck, shuffle -- exactly like any other hand.
+  t.deckReady = false;
+  t.newTableFirstHand = true;
   // A new table starts the live way: everyone already holds a
   // drawn seat number (1-7) and keeps it; only the button
   // position is decided before the first hand, drawn at random
@@ -6298,9 +6306,11 @@ function startTable(t){
     t.buttonPlayerId = t.seats.length ? t.seats[0] : -1;
   }
   // The button decision is a visible dealer step once everyone
-  // has arrived, not an instant internal shuffle: it is recorded
-  // here (7-11s) and, at the hero's table, shown in the centre
-  // before the first hand (runButtonDecisionIfNeeded). The seat
+  // has arrived, not an instant internal shuffle: a proper
+  // shuffle first (shuffle x2, cut x3, shuffle, box cut), then
+  // the decision cards. It is recorded here (about 11-14s all
+  // in) and, at the hero's table, shown in the centre before
+  // the first hand (runButtonDecisionIfNeeded). The seat
   // order is not the dealer's to decide — seats come from the
   // seat cards the floor handed out, and nobody is reseated.
   // At other tables it runs inside the dealer set-up window below.
@@ -6309,7 +6319,7 @@ function startTable(t){
     ? S.players[t.buttonPlayerId].seatNo : 0;
   t.deadSbNext = false; t.lastBlindIds = null;
   t.buttonRevealed = false; // disc only after the decision message
-  t.buttonDecisionMs = Math.round(rf(7000, 11000));
+  t.buttonDecisionMs = Math.round(rf(11000, 14000));
   t.buttonDecisionUntil = vnow() + t.buttonDecisionMs;
   t.buttonDecisionPending = t.seats.length >= 2;
   // a newly started table deals everyone in: nobody waits for
@@ -6336,7 +6346,6 @@ function startTable(t){
 async function runButtonDecisionIfNeeded(){
   const t = tableById(S.heroTableId);
   if (!t || !t.started || !t.buttonDecisionPending) return;
-  const total = clamp((t.buttonDecisionUntil || 0) - vnow(), 6000, 11000);
   const btnP = S.players[t.buttonPlayerId];
   const btnName = !btnP ? "BTN" : btnP.isHero ? "あなた" : btnP.name;
   const startedAt = vnow();
@@ -6344,28 +6353,56 @@ async function runButtonDecisionIfNeeded(){
   // message comes first, and only then does the BTN graphic
   // appear on the seat
   t.buttonRevealed = false;
-  setPhase("新卓開始：ディーラーがボタンの位置を決めています…");
+  // A new table opens the live way: the dealer shuffles properly
+  // BEFORE any button-decision card comes out -- the same full
+  // sequence as before a hand (shuffle x2, cut x3, shuffle, box
+  // cut), labelled step by step in the centre, never skipped or
+  // folded into an abstract "deciding" pause.
+  setPhase("新卓開始：ボタン決定前にシャッフルしています…");
   setWaitMsg("新卓開始",
-    "全員着席しました。ディーラーがボタンの位置を決めています…");
+    "全員着席しました。ディーラーがボタン決定前にシャッフルしています…");
   renderSeats();
-  await sleep(total * 0.55);
+  if (!(await dealerShuffle({context:"button-decision"}))) return;
+  if (S.ended) return;
+  // then one decision card to each seat, in seat-number order
+  setPhase("ボタン決定：ディーラーがカードを配っています…");
+  setWaitMsg("ボタン決定",
+    "シャッフルが終わりました。ディーラーがボタン決定のカードを配っています…");
+  renderSeats();
+  const seated = t.seats.map(id => S.players[id]).filter(Boolean)
+    .sort((a, b) => (a.seatNo || 99) - (b.seatNo || 99));
+  for (const pl of seated){
+    const flight = flyCards(deckPoint(),
+      towardCenter(seatPoint(pl), 0.3), 1, 230);
+    await sleep(rf(260, 380));
+    await flight;
+    if (S.ended) return;
+    pl.visHeld = 1; pl.visForward = 0;
+    renderSeats();
+  }
+  await sleep(rf(900, 1300)); // read the decision cards
   if (S.ended) return;
   setPhase("ボタン決定：" + btnName + "がBTNです");
   setWaitMsg("ボタン決定",
     btnName + "がBTNです。まもなく最初のハンドが配られます…");
   renderSeats(); // message first: no disc on the seat yet
-  await sleep(Math.max(900, total * 0.15));
+  await sleep(rf(900, 1200));
   if (S.ended) return;
   t.buttonDecisionPending = false; // consume: never shown twice
   t.buttonRevealed = true;
   if (btnP){ btnP.posLabel = "BTN"; btnP.posCat = "BTN"; }
   renderSeats(); // now the BTN disc appears
-  await sleep(total * 0.3);
+  await sleep(rf(1100, 1500));
+  if (S.ended) return;
+  // the decision cards come back into the middle; the first hand
+  // then collects, washes and rebuilds the deck before its own
+  // shuffle (deckReady stays false, see startTable/playHeroHand)
+  seated.forEach(pl => { pl.visHeld = 0; pl.visForward = 0; });
   t.buttonDecisionUntil = 0;
   if (!S.buttonDecisionTrace) S.buttonDecisionTrace = [];
   S.buttonDecisionTrace.push({tableId:t.id, buttonPlayerId:t.buttonPlayerId,
     ms:Math.round(vnow() - startedAt), seats:t.seats.slice(),
-    messageBeforeDisc:true});
+    shuffledBeforeDecision:true, messageBeforeDisc:true});
   renderSeats();
 }
 function recentEntryCount(ms){
@@ -7726,14 +7763,20 @@ async function runDrawPhase(order){
    1s) — 4s in total. This runs at the start of the next hand,
    after any break / dealer change / balancing has resolved, so
    the blinds and ante for the hand that is about to be dealt can
-   come out fast in parallel with it. It is skipped when the deck
-   is already prepared: the first hand (prepared during the start
-   countdown), the first hand after a break (prepared during the
-   break) and the first hand at a newly started table (prepared
-   while the table was waiting). Steps are recorded in
-   S.shuffleTrace ahead of the shuffle steps, so one hand's dealer
-   sequence reads collect -> wash -> deck-build -> shuffle-1 ... */
-async function dealerDeckPrep(){
+   come out fast in parallel with it. It is skipped only when the
+   deck is already prepared: the tournament's first hand
+   (prepared during the start countdown) and the first hand after
+   a break (prepared during the break). A newly opened table is
+   NOT skipped: after the button decision the decision cards are
+   collected and washed and the deck rebuilt before the first
+   hand's shuffle, same as between any two hands. Steps are
+   recorded in S.shuffleTrace ahead of the shuffle steps, so one
+   hand's dealer sequence reads collect -> wash -> deck-build ->
+   shuffle-1 ... */
+async function dealerDeckPrep(opts){
+  const context = (opts && opts.context) || "";
+  const prefix = context === "new-table-first-hand"
+    ? "ボタン決定後の最初のハンド：" : "";
   const steps = [
     {key:"collect", label:"カード回収中",
      phase:"ディーラーがカードを集めています…", ms:1000},
@@ -7747,9 +7790,9 @@ async function dealerDeckPrep(){
     S.prepStep = step.key; S.prepStepLabel = step.label;
     S.dealerCardMode = step.key;
     S.shuffleTrace.push({handNo:S.handNo, step:step.key, label:step.label,
-      t:Math.round(vnow()), ms:step.ms});
-    setPhase(step.phase);
-    setWaitMsg("", step.phase);
+      t:Math.round(vnow()), ms:step.ms, context});
+    setPhase(prefix + step.phase);
+    setWaitMsg("", prefix + step.phase);
     renderSeats();
     await sleep(step.ms);
     if (S.ended){ S.prepActive = false; S.prepStep = ""; S.prepStepLabel = ""; return false; }
@@ -7772,6 +7815,12 @@ async function dealerDeckPrep(){
    hand the announcement rides on the first step. */
 async function dealerShuffle(opts){
   const announce = !!(opts && opts.announce);
+  // "button-decision": the proper shuffle before a new table's
+  // button-decision cards; "new-table-first-hand": the shuffle
+  // after that decision, following collect / wash / deck-build.
+  // Both run the identical step sequence below, only the centre
+  // wording says where in the new-table opening they sit.
+  const context = (opts && opts.context) || "";
   const steps = [
     {key:"shuffle-1", label:"シャッフル 1/2", ms:rf(1100, 1400)},
     {key:"shuffle-2", label:"シャッフル 2/2", ms:rf(1100, 1400)},
@@ -7786,11 +7835,20 @@ async function dealerShuffle(opts){
     const step = steps[i];
     S.shuffleStep = step.key; S.shuffleStepLabel = step.label;
     S.shuffleTrace.push({handNo:S.handNo, step:step.key, label:step.label,
-      t:Math.round(vnow()), ms:Math.round(step.ms), announce:announce && i === 0});
+      t:Math.round(vnow()), ms:Math.round(step.ms),
+      announce:announce && i === 0, context});
     if (announce && i === 0){
       setPhase("Dealer, Shuffle Up and Deal!");
       setWaitMsg("Dealer, Shuffle Up and Deal!",
         "Lv" + S.level + " スタート。ディーラーがシャッフルしています…（" + step.label + "）");
+    } else if (context === "button-decision"){
+      setPhase("新卓開始：ボタン決定前にシャッフルしています…（" + step.label + "）");
+      setWaitMsg("新卓開始",
+        "ディーラーがボタン決定前にシャッフルしています…（" + step.label + "）");
+    } else if (context === "new-table-first-hand"){
+      setPhase("ボタン決定後の最初のハンド：シャッフルしています…（" + step.label + "）");
+      setWaitMsg("",
+        "ボタン決定後の最初のハンド：ディーラーがシャッフルしています…（" + step.label + "）");
     } else {
       setPhase("ディーラーがシャッフルしています…（" + step.label + "）");
       setWaitMsg("", "ディーラーがシャッフルしています…（" + step.label + "）");
@@ -7807,7 +7865,7 @@ async function dealerShuffle(opts){
   S.shuffleStep = ""; S.shuffleStepLabel = ""; S.shuffleActive = false;
   S.dealerCardMode = ""; S.deckVisible = false;
   S.shuffleTrace.push({handNo:S.handNo, step:"done", label:"シャッフル完了",
-    t:Math.round(vnow())});
+    t:Math.round(vnow()), context});
   renderSeats();
   return true;
 }
@@ -8151,14 +8209,18 @@ async function playHeroHand(){
   const announce = S.firstHandPending;
   S.firstHandPending = false;
   // Between hands the dealer collects, washes and builds the deck
-  // (4s) before shuffling. Skipped when the deck is already
-  // prepared: first hand (countdown), after a break, or at a
-  // newly started table — those open straight with the shuffle.
+  // (4s) before shuffling. Skipped only when the deck is already
+  // prepared: the tournament's first hand (countdown) or after a
+  // break. The first hand at a newly opened table is not skipped:
+  // the button-decision cards are collected, washed and rebuilt
+  // into the deck before this shuffle, like any other hand.
   const needPrep = !table.deckReady;
+  const newTableFirstHand = !!table.newTableFirstHand;
+  table.newTableFirstHand = false; // consumed by this hand
   chipTracePush("hand-start", {handNo:S.handNo, sb:sbP ? sbP.id : null,
     bb:bbP.id, btn:order[0].id, deadSb, announce,
     waiting:waiting.map(pl => pl.id), deckPrep:needPrep,
-    blindsPrePosted:preValid});
+    newTableFirstHand, blindsPrePosted:preValid});
   // Dealer sequence: collect -> wash -> deck-build -> shuffle
   // (TDA order). SB/BB/BB-ante come out fast in parallel from the
   // start and the ante stays in front of the BB seat throughout;
@@ -8169,9 +8231,10 @@ async function playHeroHand(){
   // countdown, so nothing is posted or collected here.
   S.cardState = freshCardState(newDeck());
   const dealerPromise = (async () => {
-    if (needPrep && !(await dealerDeckPrep())) return false;
+    const context = newTableFirstHand ? "new-table-first-hand" : "";
+    if (needPrep && !(await dealerDeckPrep({context}))) return false;
     table.deckReady = true;
-    return dealerShuffle({announce});
+    return dealerShuffle({announce, context});
   })();
   const blindsPromise = preValid ? (async () => {
     // already out since before the countdown: only record it
@@ -8877,7 +8940,10 @@ function backgroundHand(table){
   busted.forEach(p => handleBust(p, remaining()));
   // hand cycle includes the dealer's between-hands work: collect /
   // wash / deck-build 4s, then the shuffle, blinds out in parallel
+  // (a new table's first hand likewise: decision cards collected
+  // and washed before its shuffle, inside the set-up window)
   table.deckReady = false;
+  table.newTableFirstHand = false;
   // button moves after the award, before any newcomer check-in,
   // among established players only (never to a just-seated or
   // button-waiting player on their first hand)
@@ -11044,7 +11110,8 @@ if (TEST){
     const t0 = vnow();
     await runButtonDecisionIfNeeded();
     return {waitedMs:Math.round(vnow() - t0), phase:S.phase,
-      trace:(S.buttonDecisionTrace || []).slice()};
+      trace:(S.buttonDecisionTrace || []).slice(),
+      shuffleTrace:(S.shuffleTrace || []).slice()};
   };
   window.__handOrder = (tableId) => {
     const t = tableById(tableId === undefined ? S.heroTableId : tableId);
