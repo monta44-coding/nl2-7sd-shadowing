@@ -150,10 +150,16 @@
   #awayBtn.away{background:var(--gold2);color:#241a05}
   #seatOutBtn{background:none;border:1.5px solid #e07a6a;color:#f0a294;border-radius:9px;
     padding:3px 6px;font-size:10.5px;font-weight:700;min-height:34px;white-space:nowrap}
-  /* columns sized so every cell fits at 390px with the longest
-     values (players incl. "移動中◯名", next blind, reg close):
-     players widest, average just wide enough for AVERAGE + value */
-  .ck-sub{display:grid;grid-template-columns:1.62fr .70fr 1.08fr;gap:3px 7px;margin-top:4px;
+  /* columns sized so every cell fits at phone widths with the
+     longest values: PLAYERS is by far the longest ("31/33 5卓
+     6/6/6/6/4 移動中1名 着席待ち2名" -- table count, every
+     table size, movers and pending seats all at once), so it
+     takes the width the reg/break column used to leave empty on
+     the right; AVERAGE keeps room for a 7-digit average and
+     REG CLOSE / NEXT BREAK for their labels and countdowns.
+     fitCkRemain shrinks the small print further if a still
+     longer line (narrower phone) would clip or touch AVERAGE. */
+  .ck-sub{display:grid;grid-template-columns:1.9fr .68fr .82fr;gap:3px 7px;margin-top:4px;
     grid-template-areas:"next next break" "remain avg reg";
     border-top:1px solid rgba(201,164,74,.35);padding-top:4px}
   .ck-cell{min-width:0}
@@ -507,14 +513,21 @@
   .chip-label{position:absolute;top:-30px;left:50%;transform:translateX(-50%);
     background:#f4e3ae;color:#3a2c08;border:1.5px solid #a87f2d;border-radius:999px;
     padding:1px 10px;font-size:11px;font-weight:800;letter-spacing:.06em;white-space:nowrap;
-    z-index:7;box-shadow:0 2px 7px rgba(0,0,0,.45);pointer-events:none;
-    animation:chipLabelIn .25s ease-out}
+    z-index:7;box-shadow:0 2px 7px rgba(0,0,0,.45);pointer-events:none}
+  /* the entrance fade plays on the label's first render only
+     (.fresh, consumed in renderSeats/renderPot like the bet-chip
+     push): renderSeats rebuilds every non-hero seat on each
+     render, so an unconditional animation restarted from
+     opacity 0 on every re-render and the callout blinked several
+     times during one exchange -- the hero seat reuses its label
+     element, which is why only other players' labels flickered */
+  .chip-label.fresh{animation:chipLabelIn .25s ease-out}
   .chip-label.exchange{background:#1d2a22;color:#e8cd7d;border-color:#c9a44a}
   .chip-label.center{top:-25px}
   #heroSeat .chip-label{top:-32px}
   @keyframes chipLabelIn{from{opacity:0;transform:translate(-50%,5px)}
     to{opacity:1;transform:translate(-50%,0)}}
-  @media (prefers-reduced-motion:reduce){.chip-label{animation:none}}
+  @media (prefers-reduced-motion:reduce){.chip-label.fresh{animation:none}}
   .seat .showcards{margin-top:1px;display:flex;gap:2px;flex-wrap:nowrap;height:15px;align-items:center}
   .mini{background:var(--card);border:1px solid #c3bda6;border-radius:4px;padding:0 1px;flex:1;
     text-align:center;font-size:9px;font-weight:700;color:var(--cardink);white-space:nowrap;line-height:1.55}
@@ -807,7 +820,7 @@
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-26-center-chip-total-fix</p>
+    <p class="build-tag">build 2026-12-26-chip-label-flicker-players-fit</p>
 
   </section>
 
@@ -1263,7 +1276,8 @@ const S = {
   centerPot:0, centerPile:{}, chipsInFlight:0, inFlightPile:{},
   changeInFlight:0, changeInFlightPile:{}, nettedInFlight:0,
   potLayers:null, potLayerPiles:null, potLayerLabels:null,
-  centerChipLabel:"", chipLabelLog:[],
+  centerChipLabel:"", centerChipLabelSeq:0, centerChipLabelAnimFor:0,
+  chipLabelLog:[],
   colorUpAdjustment:0, lastColorUp:null, colorUpDone:{}, chip25000Introduced:false,
   buttonFifthDealt:false,
   deckVisible:false, heroSlots:[], handOrder:[],
@@ -2353,9 +2367,16 @@ function renderPot(){
       "</span>");
   }
   if (dealer) parts.push(dealer);
-  if (S.centerChipLabel)
-    parts.push('<span class="chip-label center exchange">' +
+  if (S.centerChipLabel){
+    // entrance fade once per label: renderPot rebuilds this
+    // graphic on every render, so re-adding .fresh each time
+    // restarted the fade and the centre callout blinked too
+    const fresh = S.centerChipLabelAnimFor !== S.centerChipLabelSeq
+      ? " fresh" : "";
+    if (fresh) S.centerChipLabelAnimFor = S.centerChipLabelSeq;
+    parts.push('<span class="chip-label center exchange' + fresh + '">' +
       S.centerChipLabel + "</span>");
+  }
   gfx.innerHTML = parts.join("");
   box.textContent = S.pot > 0 ? "ポット " + fmt(S.pot) : "";
 }
@@ -2432,7 +2453,12 @@ function awardPoint(p){
 }
 /* dealer callouts: 「釣り」at the seat receiving change, 「両替中」
    at both seats while an exchange is brokered (or in the centre
-   when the dealer exchanges a pot pile). Never silent chips. */
+   when the dealer exchanges a pot pile). Never silent chips.
+   Each label carries a seq so its entrance animation can be
+   consumed on its first render (see .chip-label.fresh): the
+   label then stays put through every re-render until it is
+   cleared or replaced, instead of blinking back in each time. */
+let chipLabelSeq = 0;
 function setChipLabel(p, text, kind){
   ensureChipFields(p);
   if (text && (!p.chipLabel || p.chipLabel.text !== text)){
@@ -2440,7 +2466,10 @@ function setChipLabel(p, text, kind){
       text, kind:kind || "", t:Math.round(vnow())});
     if (S.chipLabelLog.length > 240) S.chipLabelLog.shift();
   }
-  p.chipLabel = text ? {text, kind:kind || ""} : null;
+  if (!text) p.chipLabel = null;
+  else if (!p.chipLabel || p.chipLabel.text !== text ||
+      p.chipLabel.kind !== (kind || ""))
+    p.chipLabel = {text, kind:kind || "", seq:++chipLabelSeq};
   renderSeats();
 }
 function setCenterChipLabel(text){
@@ -2448,6 +2477,7 @@ function setCenterChipLabel(text){
     S.chipLabelLog.push({playerId:null, pos:"center", text,
       kind:"exchange", t:Math.round(vnow())});
     if (S.chipLabelLog.length > 240) S.chipLabelLog.shift();
+    S.centerChipLabelSeq = ++chipLabelSeq;
   }
   S.centerChipLabel = text || "";
   renderPot();
@@ -4108,6 +4138,33 @@ function seatStatusText(pl){
   return st;
 }
 let _lastStatusRenderReal = 0;
+/* PLAYERS line ("31/33 5卓 6/6/6/6/4 移動中1名 着席待ち2名"):
+   the longest form -- table sizes, movers and pending seats all
+   shown at once -- used to clip its last 「名」and run into
+   AVERAGE. The grid now gives the cell the spare width (see
+   .ck-sub); as a guarantee at any phone width, shrink only the
+   small print until the whole line fits its cell, dropping no
+   information. Cached by text + cell width so the 250ms clock
+   tick does not re-measure (renderStatus rewrites the cell's
+   innerHTML each time, so the cached size is re-applied). */
+let _ckRemainFit = {text:"", width:0, size:0};
+function fitCkRemain(el){
+  const small = el.querySelector("small");
+  if (!small) return;
+  const width = el.clientWidth;
+  if (!width) return; // clock bar hidden: fit once it is shown
+  if (_ckRemainFit.text === el.textContent && _ckRemainFit.width === width){
+    if (_ckRemainFit.size) small.style.fontSize = _ckRemainFit.size + "px";
+    return;
+  }
+  let size = parseFloat(getComputedStyle(small).fontSize) || 8.5;
+  const base = size;
+  while (el.scrollWidth > width && size > 7){
+    size = Math.max(7, size - 0.5);
+    small.style.fontSize = size + "px";
+  }
+  _ckRemainFit = {text:el.textContent, width, size:size < base ? size : 0};
+}
 function renderStatus(){
   if (!S.started) return;
   if (catchUp){
@@ -4190,6 +4247,7 @@ function renderStatus(){
   const ftMark = S.handForHand ? "・H4H" : S.finalTable ? "・FT" : "";
   $("ckRemain").innerHTML = rem + "/" + S.totalEntries + " <small>" +
     sizes.length + "卓 " + dist + waitMark + transitMark + pendingMark + ftMark + "</small>";
+  fitCkRemain($("ckRemain"));
   $("ckAvg").textContent = fmt(avg);
   // registration deadline countdown, breaks included; the cell
   // stays put and reads CLOSED once the deadline has passed
@@ -4541,8 +4599,19 @@ function renderSeats(){
       else html += backsHTML(p);
       if (isWinner(p)) html += '<div class="win-badge num">WINNER' +
         (p.winAmt > 0 ? " +" + fmt(p.winAmt) : "") + "</div>";
-      if (p.chipLabel) html += '<div class="chip-label ' +
-        (p.chipLabel.kind || "") + '">' + p.chipLabel.text + "</div>";
+      if (p.chipLabel){
+        // entrance fade exactly once per label, consumed here:
+        // this seat is rebuilt on every renderSeats, so an
+        // always-on animation restarted from opacity 0 on each
+        // re-render and 「両替中」/「釣り」blinked ~5 times during
+        // one exchange (the hero label element is reused, so it
+        // never flickered). Same consume-once as the bet chips.
+        const labelFresh = p.chipLabelAnimFor !== p.chipLabel.seq
+          ? " fresh" : "";
+        if (labelFresh) p.chipLabelAnimFor = p.chipLabel.seq;
+        html += '<div class="chip-label ' + (p.chipLabel.kind || "") +
+          labelFresh + '">' + p.chipLabel.text + "</div>";
+      }
       if ((p.frontChips || 0) > 0){
         html += '<div class="bet num' + (isAllIn(p) ? " allin-bet" : "") + '">' +
           fmt(p.betRound - (p.blindCollected || 0)) + "</div>";
@@ -4642,7 +4711,14 @@ function renderSeats(){
   if (h.chipLabel){
     if (!hsLabel){ hsLabel = document.createElement("div");
       $("heroSeat").appendChild(hsLabel); }
-    hsLabel.className = "chip-label " + (h.chipLabel.kind || "");
+    // the hero label element is reused across renders (why it
+    // never flickered); only a new label seq gets .fresh, and
+    // the class is left untouched while that label stays up so
+    // re-renders neither restart nor cut the entrance fade
+    if (hsLabel.dataset.seq !== String(h.chipLabel.seq)){
+      hsLabel.dataset.seq = String(h.chipLabel.seq);
+      hsLabel.className = "chip-label " + (h.chipLabel.kind || "") + " fresh";
+    }
     hsLabel.textContent = h.chipLabel.text;
   } else if (hsLabel) hsLabel.remove();
   let hsWin = $("heroSeat").querySelector(".win-badge");
