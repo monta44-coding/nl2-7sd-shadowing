@@ -234,19 +234,21 @@
   @media (prefers-reduced-motion:reduce){
     #tableCenter.clock-on #turnTimer.final{animation:none}
   }
-  /* Chip stacks are drawn chip by chip, in stacks of at most five,
-     so the pile can be counted off the felt: a denomination with
-     more than five chips starts a new stack beside the first
-     instead of growing taller or being capped. Each chip is the
-     familiar solid ellipse with dashed edge spots and a shaded
-     centre face. The top chip paints in front of the chips below
-     it (z-index falls down the column), so the stack reads the
-     way a real pile does: full top face, lower chips peeking out
-     underneath as their own bands. chipStackHTML narrows the
-     chips when a pile has many stacks so the whole pile still
-     fits its space; the height of a stack is always proportional
-     to its chip count. No denomination/count labels — the total
-     amount sits beside the pile. */
+  /* Chip stacks are drawn chip by chip so the pile can be counted
+     off the felt. Small piles use the familiar stacks of five; as
+     the amount grows the stacks step up to ten, then twenty chips
+     (chipStackHTML picks the smallest of 5 / 10 / 20 that keeps
+     the pile inside its allotted width at a countable chip size),
+     so a big pot or all-in never spreads sideways past its space
+     or shrinks to slivers. Each chip is the familiar solid ellipse
+     with dashed edge spots and a shaded centre face. The top chip
+     paints in front of the chips below it (inline z-index falls
+     down the column), so the stack reads the way a real pile does:
+     full top face, lower chips peeking out underneath as their own
+     bands. A tall stack overlaps its chips a little more
+     (--chip-lift) so twenty chips still fit the height of the
+     centre panel / the felt in front of a seat. No denomination /
+     count labels — the total amount sits beside the pile. */
   .pot-pile{display:flex;flex-direction:column;align-items:center;gap:2px}
   .pot-pile .pile-label{font-size:8.5px;font-weight:800;letter-spacing:.03em;color:#cdbd8d;line-height:1.2;height:12px;white-space:nowrap}
   .chipstack{display:flex;align-items:flex-end;justify-content:center;gap:3px;--chip-w:30px}
@@ -261,12 +263,7 @@
   .chip::before{content:"";position:absolute;
     inset:calc(var(--chip-w)*.05) calc(var(--chip-w)*.12);border-radius:50%;
     background-color:inherit;box-shadow:inset 0 0 0 1.5px rgba(0,0,0,.22)}
-  .chipcol .chip + .chip{margin-top:calc(var(--chip-w)*-.233)}
-  .chipcol .chip:nth-child(1){z-index:5}
-  .chipcol .chip:nth-child(2){z-index:4}
-  .chipcol .chip:nth-child(3){z-index:3}
-  .chipcol .chip:nth-child(4){z-index:2}
-  .chipcol .chip:nth-child(5){z-index:1}
+  .chipcol .chip + .chip{margin-top:calc(var(--chip-w)*var(--chip-lift,-.233))}
   /* JOPT colours: 100 black / 500 purple / 1,000 blue / 5,000 yellow /
      25,000 red. The red chip is not in play from the start: it enters
      only through the announced big-chip colour-up once the blinds
@@ -689,6 +686,55 @@
   .result-hero .reason{color:var(--gold);font-weight:700;letter-spacing:.14em;font-size:13px}
   .result-hero .rank{font-size:clamp(44px,12vw,72px);font-weight:800;line-height:1.15;margin:6px 0}
   .result-hero .rank small{font-size:.38em;color:var(--muted);font-weight:600}
+  /* final-table in-the-money card, after the live one: white card,
+     thick blue band down the left edge, the placing huge in blue,
+     date / event small underneath and a small mark at the foot.
+     Generic lettering only -- no real tour name or logo. */
+  .ft-result{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:center;
+    gap:18px 26px;margin:16px auto 6px}
+  .money-card{position:relative;flex:none;width:min(300px,86vw);aspect-ratio:300/392;
+    background:linear-gradient(160deg,#fdfdfa 0%,#f2f3ee 78%,#e8eae2 100%);
+    color:#173a7d;border-radius:4px;overflow:hidden;transform:rotate(-1.4deg);
+    box-shadow:0 18px 38px rgba(10,20,14,.38),0 3px 8px rgba(10,20,14,.28),
+      inset 0 0 0 1px rgba(23,58,125,.10);
+    font-family:"Helvetica Neue",Arial,"Hiragino Kaku Gothic ProN",sans-serif}
+  .money-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:15.5%;
+    background:linear-gradient(180deg,#1d4da1,#173a7d)}
+  .money-card .mc-body{position:absolute;inset:0 0 0 15.5%;display:flex;flex-direction:column;
+    align-items:center;text-align:center;padding:13% 7% 9%}
+  .money-card .mc-place{font-size:clamp(64px,19vw,92px);font-weight:800;line-height:1;
+    letter-spacing:-.015em;color:#1d4da1}
+  .money-card .mc-date{margin-top:15%;font-size:13px;font-weight:700;letter-spacing:.14em}
+  .money-card .mc-event{margin-top:5px;font-size:12.5px;font-weight:700;line-height:1.55;
+    letter-spacing:.02em}
+  .money-card .mc-sub{margin-top:2px;font-size:11px;font-weight:600;line-height:1.55;
+    color:#3c5a96}
+  .money-card .mc-mark{margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:3px}
+  .money-card .mc-mark svg{width:40px;height:40px}
+  .money-card .mc-mark .mc-mark-text{font-size:7.5px;font-weight:800;letter-spacing:.22em;
+    text-indent:.22em;color:#173a7d}
+  /* winner's chip tower beside the card: the whole winning stack,
+     columns of up to twenty in back / middle / front rows -- the
+     tallest at the back centre, shorter toward the front -- so it
+     reads as a compact pyramid on the felt, not a row. */
+  .chip-tower{flex:none;width:min(348px,92vw);text-align:center}
+  .chip-tower .tower-stage{position:relative;width:100%;aspect-ratio:348/252;
+    background:radial-gradient(ellipse at 50% 34%,var(--felt) 0%,var(--felt2) 82%);
+    border-radius:16px;box-shadow:var(--shadow),inset 0 0 0 2px rgba(201,164,74,.4),
+      inset 0 0 40px rgba(0,0,0,.30);overflow:hidden}
+  .chip-tower .tower-col{position:absolute;transform:translateX(-50%);
+    display:flex;flex-direction:column;align-items:center;
+    filter:drop-shadow(0 3px 3px rgba(0,0,0,.35))}
+  .chip-tower .tower-caption{margin-top:9px;font-weight:800;font-size:16px}
+  .chip-tower .tower-caption small{display:block;margin-top:2px;font-weight:600;
+    font-size:11.5px;color:var(--muted);letter-spacing:.02em}
+  @media (prefers-reduced-motion:no-preference){
+    .money-card{animation:moneyCardIn .55s ease-out}
+    .chip-tower .tower-col{animation:towerColIn .5s ease-out backwards}
+    @keyframes moneyCardIn{from{opacity:0;transform:rotate(-4deg) translateY(14px)}
+      to{opacity:1;transform:rotate(-1.4deg) translateY(0)}}
+    @keyframes towerColIn{from{opacity:0;translate:0 10px}to{opacity:1;translate:0 0}}
+  }
   [hidden]{display:none !important}
 </style>
 </head>
@@ -759,7 +805,7 @@
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-26-headsup-draw-order-fix</p>
+    <p class="build-tag">build 2026-12-26-ft-money-card-chip-tower</p>
 
   </section>
 
@@ -848,6 +894,7 @@
       <div class="rank num" id="resRank">-</div>
       <p class="lead" id="resStruct" style="text-align:center"></p>
     </div>
+    <div class="ft-result" id="ftResult" hidden></div>
     <div class="spec-grid" id="resGrid"></div>
     <button class="start-btn" id="againBtn" type="button">最初に戻る</button>
   </section>
@@ -2020,36 +2067,131 @@ function chipTracePush(type, detail){
 }
 const isWinner = p => !!(p.winnerFlag || (p.winAmt || 0) > 0);
 const signedAmt = n => (n > 0 ? "+" : n < 0 ? "-" : "±") + fmt(Math.abs(n));
-/* Every chip in the pile is drawn, in stacks of at most five per
-   denomination (9 black = a stack of 5 beside a stack of 4), so
-   the drawn chips always add up to the amount shown next to the
-   pile — centre pot, front bets, blinds and ante alike. Nothing
-   is capped: a taller-looking pile really holds more chips. When
-   a pile needs many stacks the chips narrow (never below a
-   countable width) so the pile fits maxWidth where the caller
-   knows its space is shared (dealer graphic, side pots, ante). */
-const CHIP_STACK_MAX = 5;
-function chipStackHTML(pileOrAmount, small, maxWidth){
+/* Every chip in the pile is drawn, so the drawn chips always add
+   up to the amount shown next to the pile — centre pot, front
+   bets, blinds and ante alike. Nothing is capped: a taller pile
+   really holds more chips. The stack height steps up with the
+   amount, the way a player racks a growing stack: stacks of five
+   while they fit, then ten, then twenty per column, choosing the
+   smallest of 5 / 10 / 20 whose columns fit maxWidth at a still
+   countable chip width. A big pot therefore grows taller, not
+   wider — it never spreads past the centre panel or the felt in
+   front of a seat, and the chips never shrink to slivers. Tall
+   columns overlap their chips a little more (--chip-lift) so a
+   20-stack fits maxHeight (the centre panel's chip row, or the
+   space in front of a seat) instead of poking over the seats. */
+const CHIP_STACK_STEPS = [5, 10, 20];
+const CHIP_STACK_MAX = 20;
+function chipColumns(entries, cap){
+  const cols = [];
+  entries.forEach(([d, n]) => {
+    for (let rest = n; rest > 0; rest -= cap)
+      cols.push([d, Math.min(cap, rest)]);
+  });
+  return cols;
+}
+function chipColHTML(d, n){
+  let chips = "";
+  for (let i = 0; i < n; i++)
+    chips += '<span class="chip d' + d + '" style="z-index:' + (n - i) + '"></span>';
+  return '<span class="chipcol" data-denom="' + d + '" data-count="' + n + '">' +
+    chips + "</span>";
+}
+function chipStackHTML(pileOrAmount, small, maxWidth, maxHeight){
   const pile = typeof pileOrAmount === "number"
     ? canonicalPile(pileOrAmount) : (pileOrAmount || {});
   const entries = pileEntries(pile);
   if (!entries.length) return "";
-  const cols = [];
-  entries.forEach(([d, n]) => {
-    for (let rest = n; rest > 0; rest -= CHIP_STACK_MAX)
-      cols.push([d, Math.min(CHIP_STACK_MAX, rest)]);
-  });
-  const gap = cols.length > 4 ? (small ? 1 : 2) : (small ? 2 : 3);
   const target = maxWidth || (small ? 104 : 138);
-  const w = Math.max(small ? 7 : 8, Math.min(small ? 22 : 30,
-    Math.floor((target - (cols.length - 1) * gap) / cols.length)));
+  const heightCap = maxHeight || (small ? 42 : 34);
+  const baseW = small ? 22 : 30;
+  const minW = small ? 14 : 17; // below this a chip stops being countable
+  let chosen = null;
+  for (const cap of CHIP_STACK_STEPS){
+    const cols = chipColumns(entries, cap);
+    const gap = cols.length > 4 ? (small ? 1 : 2) : (small ? 2 : 3);
+    const w = Math.min(baseW,
+      Math.floor((target - (cols.length - 1) * gap) / cols.length));
+    chosen = {cap, cols, gap, w:Math.max(6, w)};
+    if (w >= minW) break; // smallest stack height that stays compact
+  }
+  let {cap, cols, gap, w} = chosen;
+  if (cols.length * w + (cols.length - 1) * gap > target){
+    // pathological pile (every denomination in bulk in a narrow
+    // slot): drop the gap and narrow further -- fitting the slot
+    // always wins over chip size
+    gap = 0;
+    w = Math.max(3, Math.floor(target / cols.length));
+  }
+  const tallest = Math.max(...cols.map(([, n]) => n));
+  // vertical step per chip (fraction of chip width): the usual
+  // .167 band, tightened only as far as the height cap requires
+  const step = tallest > 1
+    ? clamp((heightCap / w - 0.4) / (tallest - 1), 0.072, 0.167) : 0.167;
+  const lift = -(0.4 - step);
   return '<span class="chipstack' + (small ? " small" : "") +
     '" data-total="' + pileSum(pile) + '" data-chips="' + pileCount(pile) +
-    '" style="--chip-w:' + w + 'px;gap:' + gap + 'px">' +
-    cols.map(([d, n]) =>
-      '<span class="chipcol" data-denom="' + d + '" data-count="' + n + '">' +
-      ('<span class="chip d' + d + '"></span>').repeat(n) + "</span>"
-    ).join("") + "</span>";
+    '" data-stack-cap="' + cap +
+    '" style="--chip-w:' + w + 'px;--chip-lift:' + lift.toFixed(3) +
+    ';gap:' + gap + 'px">' +
+    cols.map(([d, n]) => chipColHTML(d, n)).join("") + "</span>";
+}
+/* The winner's tower for the final screen: the whole winning
+   stack as columns of up to twenty, set out in back / middle /
+   front rows on the felt — tallest columns at the back centre,
+   shorter ones toward the front, rows overlapping — a compact
+   pyramid instead of one long row. Every chip of the stack is
+   drawn, in the same colours as in play. */
+function chipTowerHTML(pileOrAmount){
+  const pile = typeof pileOrAmount === "number"
+    ? canonicalPile(pileOrAmount) : (pileOrAmount || {});
+  const entries = pileEntries(pile);
+  if (!entries.length) return "";
+  const cols = chipColumns(entries, CHIP_STACK_MAX)
+    .sort((a, b) => b[1] - a[1] || b[0] - a[0]); // tallest first
+  const n = cols.length;
+  const rows = n <= 3 ? 1 : n <= 6 ? 2 : n <= 10 ? 3 : 4;
+  // triangular footprint: fewer columns at the back, more in front
+  const counts = [];
+  let left = n;
+  for (let r = 0; r < rows; r++){
+    const rowsLeft = rows - r;
+    const c = r === rows - 1 ? left
+      : Math.max(1, Math.min(left - (rowsLeft - 1),
+          Math.round(n * (r + 1) / (rows * (rows + 1) / 2))));
+    counts.push(c); left -= c;
+  }
+  const chipW = rows <= 2 ? 54 : rows === 3 ? 48 : 44;
+  const placed = [];
+  let idx = 0;
+  counts.forEach((count, r) => {
+    const rowCols = cols.slice(idx, idx + count); idx += count;
+    // tallest of the row in the centre, the rest alternating out
+    const order = [];
+    rowCols.forEach((col, i) => {
+      if (i % 2 === 0) order.push(col); else order.unshift(col);
+    });
+    order.forEach((col, i) => {
+      const x = 50 + (i - (count - 1) / 2) * 13.2; // % of stage width
+      const bottom = 5 + (rows - 1 - r) * 11;      // % of stage height
+      placed.push({d:col[0], n:col[1], x, bottom, z:r * 10 + i});
+    });
+  });
+  const stage = '<div class="tower-stage" role="img" aria-label="優勝スタック ' +
+    fmt(pileSum(pile)) + '点のチップタワー">' +
+    placed.map((c, i) =>
+      '<span class="tower-col" data-denom="' + c.d + '" data-count="' + c.n +
+      '" style="left:' + c.x.toFixed(1) + '%;bottom:' + c.bottom.toFixed(1) +
+      '%;z-index:' + c.z + ';--chip-w:' + chipW + 'px;--chip-lift:-.262' +
+      ';animation-delay:' + (i * 45) + 'ms">' +
+      chipColHTML(c.d, c.n) +
+      "</span>").join("") + "</div>";
+  const breakdown = entries.slice().reverse()
+    .map(([d, cnt]) => fmt(d) + "×" + cnt).join("　");
+  return '<div class="chip-tower" data-total="' + pileSum(pile) +
+    '" data-chips="' + pileCount(pile) + '">' + stage +
+    '<div class="tower-caption num">優勝スタック ' + fmt(pileSum(pile)) + "点" +
+    "<small>" + breakdown + "</small></div></div>";
 }
 /* test staging only: derive piles for manually staged amounts */
 function syncStagedChipPiles(players){
@@ -9785,6 +9927,50 @@ function showModal(title, body, buttons){
   card.appendChild(row);
   $("modal").hidden = false;
 }
+/* Final-table finish: the in-the-money card from the live event
+   (white card, blue band, placing huge in blue, date and event
+   small underneath), with the winner's whole stack built into a
+   chip tower beside it. Only for a finish after reaching the FT
+   (1st-7th); earlier finishes keep the plain result screen. The
+   lettering is generic -- the structure actually played, no real
+   tour name or logo. */
+const ordinal = n => n + (n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th");
+function renderFtResult(rank){
+  const box = $("ftResult");
+  const reachedFT = S.finalTable || S.ftPending || S.ftPhoto ||
+    (S.ftPlayers && S.ftPlayers.length > 0);
+  if (!reachedFT || !(rank >= 1 && rank <= FT_SIZE)){
+    box.hidden = true; box.innerHTML = ""; return;
+  }
+  const now = new Date();
+  const date = now.getFullYear() + "." +
+    String(now.getMonth() + 1).padStart(2, "0") + "." +
+    String(now.getDate()).padStart(2, "0");
+  const card = '<div class="money-card" role="img" aria-label="インマネカード ' +
+    ordinal(rank) + '">' +
+    '<div class="mc-body">' +
+    '<div class="mc-place num">' + ordinal(rank) + "</div>" +
+    '<div class="mc-date num">' + date + "</div>" +
+    '<div class="mc-event">NL2-7 Single Draw</div>' +
+    '<div class="mc-sub">' + S.struct.name + "／" + S.totalEntries +
+    "エントリー<br>ファイナルテーブル</div>" +
+    '<div class="mc-mark"><svg viewBox="0 0 48 48" aria-hidden="true">' +
+    '<g fill="none" stroke="#1d4da1" stroke-width="2.6">' +
+    '<circle cx="24" cy="13" r="8.5"/><circle cx="13" cy="27" r="8.5"/>' +
+    '<circle cx="35" cy="27" r="8.5"/><circle cx="24" cy="35" r="8.5"/></g>' +
+    '<circle cx="24" cy="25" r="2.6" fill="#1d4da1"/></svg>' +
+    '<span class="mc-mark-text">NL 2-7 SINGLE DRAW</span></div>' +
+    "</div></div>";
+  let tower = "";
+  if (rank === 1){
+    const h = hero();
+    const pile = pileSum(h.chips) === h.stack && h.stack > 0
+      ? h.chips : canonicalPile(h.stack);
+    tower = chipTowerHTML(pile);
+  }
+  box.innerHTML = card + tower;
+  box.hidden = false;
+}
 function finish(reason, rank){
   if (S.ended) return;
   S.ended = true;
@@ -9799,6 +9985,7 @@ function finish(reason, rank){
   $("resRank").innerHTML = rank + "<small> 位相当 / " + S.totalEntries + "エントリー</small>";
   $("resStruct").textContent = S.struct.name + "／最終エントリー数 " +
     S.fieldRange.label + " 選択・最終 " + S.totalEntries + "エントリー";
+  renderFtResult(rank);
   const items = [
     ["到達レベル", "Lv" + S.level],
     ["経過時間", elapsedStr(vnow() - S.startV)],
@@ -12284,8 +12471,10 @@ if (TEST){
   /* Chip-pile drawing check (test only): render representative
      physical piles at centre (large) and seat-front (small) size
      and count the chip elements actually drawn per denomination.
-     drawnSum must equal the pile amount and no stack may exceed
-     five chips, for every amount. */
+     drawnSum must equal the pile amount, no stack may exceed
+     twenty chips, and every pile must fit its allotted width and
+     height (138x34 centre, 102x34 centre with dealer graphic,
+     104x42 in front of a seat) however large the amount. */
   window.__chipStackCheck = () => {
     const cases = [
       ["blind200", {100:2}], ["ante300", {100:3}],
@@ -12296,7 +12485,11 @@ if (TEST){
       ["pot4000", {1000:2, 500:3, 100:5}],
       ["pot10000", {5000:1, 1000:3, 500:3, 100:5}],
       ["allin30000", {5000:4, 1000:7, 500:4, 100:10}],
-      ["pot60000", {5000:9, 1000:9, 500:8, 100:20}]
+      ["pot60000", {5000:9, 1000:9, 500:8, 100:20}],
+      ["pot165000", {25000:5, 5000:6, 1000:9, 500:2}],
+      ["pot600000", {25000:20, 5000:15, 1000:10, 500:8, 100:10}],
+      ["allin1200000", {25000:44, 5000:9, 1000:9, 500:8, 100:20}],
+      ["pot2400000", {25000:88, 5000:20, 1000:15, 500:10, 100:20}]
     ];
     const probe = (pile, small, maxWidth) => {
       const host = document.createElement("div");
@@ -12321,9 +12514,12 @@ if (TEST){
       const centre = probe(pile, false, 138);
       const centreBurn = probe(pile, false, 102);
       const front = probe(pile, true, 104);
+      const fits = (r, w, h) => r.width <= w && r.height <= h;
       const ok = [centre, centreBurn, front].every(r =>
         r.drawnSum === amount && r.maxStack <= CHIP_STACK_MAX &&
-        r.cols.every(c => c.count === c.drawn));
+        r.cols.every(c => c.count === c.drawn)) &&
+        fits(centre, 138, 34) && fits(centreBurn, 102, 34) &&
+        fits(front, 104, 42);
       return {name, amount, pile, ok, centre, centreBurn, front};
     });
   };
@@ -12690,6 +12886,48 @@ if (TEST){
       setWaitMsg("", "次のハンドまでお待ちください…");
       S.ended = true;
       return window.__sceneCheck();
+    } else if (name === "bigPot"){
+      // late-tournament amounts: centre pot and front all-ins must
+      // stack 10 / 20 high instead of spreading past their space
+      S.level = 20; S.chip25000Introduced = true;
+      S.countdownToken++; S.preStart = false; S.clockStarted = true;
+      order.forEach((pl, i) => { pl.stack = 860000 - i * 90000;
+        pl.chips = debugPile(pl.stack); });
+      const ai = order[4], caller = order[6];
+      ai.frontChips = 845000; ai.frontPile = {25000:30, 5000:15, 1000:15, 500:10};
+      ai.lastAction = "オールイン 845,000"; ai.frontAt = vnow();
+      caller.frontChips = 845000;
+      caller.frontPile = {25000:29, 5000:20, 1000:13, 500:10, 100:20};
+      caller.lastAction = "コール 845,000"; caller.frontAt = vnow();
+      h.frontChips = 320000; h.frontPile = {25000:10, 5000:12, 1000:8, 500:4};
+      h.lastAction = "レイズ 320,000"; h.frontAt = vnow();
+      S.centerPile = {25000:36, 5000:18, 1000:14, 500:10, 100:20};
+      S.centerPot = pileSum(S.centerPile);
+      S.pot = S.centerPot + ai.frontChips + caller.frontChips + h.frontChips;
+      [ai, caller, h].forEach(pl => { pl.betRound = pl.frontChips;
+        pl.contrib = pl.frontChips; });
+      setPhase("オールイン対決");
+      setWaitMsg("オールイン対決", "ショーダウンします…");
+      renderSeats(); renderHeroCards(false); renderPot(); renderStatus();
+      S.ended = true;
+      return window.__sceneCheck();
+    } else if (name === "ftWin" || name === "ftBust"){
+      S.level = 21; S.chip25000Introduced = true;
+      S.finalTable = true; S.totalEntries = 83;
+      S.fieldRange = {min:75, max:85, label:"80前後", center:80};
+      S.heroHands = 214; S.heroMaxStack = 2490000;
+      h.stack = name === "ftWin" ? 2490000 : 0;
+      h.chips = name === "ftWin"
+        ? {25000:92, 5000:31, 1000:27, 500:12, 100:20} : {};
+      finish(name === "ftWin" ? "優勝" : "バスト", name === "ftWin" ? 1 : 4);
+      const card = document.querySelector(".money-card");
+      const tower = document.querySelector(".chip-tower");
+      return {scene:name, card:card ? card.textContent.replace(/\s+/g, " ") : null,
+        tower:tower ? {total:+tower.dataset.total, chips:+tower.dataset.chips,
+          drawn:tower.querySelectorAll(".chip").length,
+          cols:[...tower.querySelectorAll(".tower-col")].map(c =>
+            (+c.dataset.denom) + "x" + c.dataset.count)} : null,
+        resultVisible:!$("resultScreen").hidden};
     }
     syncStagedChipPiles(order);
     renderSeats(); renderHeroCards(false);
