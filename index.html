@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
+<script>
+/* restore the colour theme before first paint (the choice is a
+   display preference kept on this device; see applyTheme) */
+try{
+  var _t = localStorage.getItem("nl27sd-theme");
+  if (["green","blue","sakura","red","black"].includes(_t))
+    document.documentElement.dataset.theme = _t;
+}catch(e){}
+</script>
 <link rel="icon" href="data:,">
 <title>大型大会NL2-7SD シャドーイング</title>
 <meta name="description" content="ライブ大型大会のNL 2-7 Single Drawを実時間でシャドーイング。ディーラーの進行、席移動、ブレイクまでライブと同じ時間で進みます。">
@@ -15,21 +24,135 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#24503a">
-
 <style>
+  /* Colour themes: the felt and the whole tone around it change
+     together (start screen / clock bar / seat cards / panels /
+     in-the-money card), while the chips keep their live colours
+     in every theme -- black 100, purple 500, blue 1,000, yellow
+     5,000, red 25,000. Each felt is therefore kept deep and
+     muted enough that no chip sinks into it: the blue felt is a
+     desaturated slate navy against the brighter blue chip, the
+     sakura felt a deep rose (a pale pink would swallow the
+     yellow chip), the red felt a dark burgundy against the
+     bright red chip, and the black felt a charcoal lighter than
+     the black chip, whose white edge spots and shadow then read
+     clearly. The dark-ground pieces (clock bar, hero seat,
+     centre veil, seat cards, card backs, money card) take their
+     colours from the --deep* / --veil* / --seat* / --back* /
+     --money* variables so a theme is one palette block. */
   :root{
     --bg:#dfe5dc; --panel:#f4f1e8; --panel2:#e9e4d4; --ink:#1d2a22; --muted:#5c6a5f;
-    --felt:#2e5d46; --felt2:#24503a; --line:#c3bda6; --gold:#a87f2d; --gold2:#c9a44a;
+    --felt:#2e5d46; --felt2:#24503a; --feltlight:#35634c; --line:#c3bda6;
+    --gold:#a87f2d; --gold2:#c9a44a;
     --red:#b03a2e; --card:#fdfaf2; --cardink:#1c1c1c; --accent:#24503a; --accentink:#f4f1e8;
     --warn:#8a5a12; --shadow:0 10px 28px rgba(20,35,25,.22);
+    --deep1:#1b2b21; --deep2:#101a13; --heroseat1:#24382b; --heroseat2:#16241b;
+    --deepink:#f4f1e8; --deepmuted:#b9c4b2; --deeplabel:#cdbd8d; --deepgold:#e8cd7d;
+    --veil:rgba(9,17,12,.5); --veilsoft:rgba(9,17,12,.34);
+    --veilstrong:rgba(9,17,12,.95); --veilmenu:rgba(13,24,17,.96);
+    --emptybg:rgba(20,38,28,.45);
+    --seatbg:rgba(244,241,232,.97); --seatink:#1d2a22; --seatmuted:#5c6a5f;
+    --seatact:#41503f; --seatpos:#8a5a12;
+    --back1:#7e2a22; --back2:#93352a;
+    --money1:#33704f; --money2:#24563c; --money3:#1a4230;
+    --moneyband1:#173d2a; --moneyband2:#102c1e; --moneysub:#c9dcc9;
     --act-row-h:46px; --raise-h:82px; --hero-h:90px; --clock-h:106px;
+  }
+  :root[data-theme="blue"]{
+    --bg:#dde4ec; --panel:#f2f4f7; --panel2:#e3e9f1; --ink:#1a2739; --muted:#55677c;
+    --felt:#2d4f6f; --felt2:#203c57; --feltlight:#3a648c; --line:#b9c6d4;
+    --gold:#9a742a; --gold2:#c9a44a; --accent:#203c57; --accentink:#eef2f8;
+    --shadow:0 10px 28px rgba(18,32,52,.22);
+    --deep1:#1a3049; --deep2:#0f1f33; --heroseat1:#223d59; --heroseat2:#14273d;
+    --deepink:#eef2f8; --deepmuted:#aebfd2;
+    --veil:rgba(8,18,32,.52); --veilsoft:rgba(8,18,32,.34);
+    --veilstrong:rgba(8,18,32,.95); --veilmenu:rgba(11,24,40,.96);
+    --emptybg:rgba(16,34,54,.45);
+    --seatbg:rgba(242,245,249,.97); --seatink:#1a2739; --seatmuted:#55677c;
+    --seatact:#3d5069;
+    --back1:#1d3f6e; --back2:#2b558c;
+    --money1:#35648f; --money2:#274e73; --money3:#1a3a5a;
+    --moneyband1:#16324f; --moneyband2:#0f2439; --moneysub:#c2d4e6;
+  }
+  :root[data-theme="sakura"]{
+    --bg:#eedfe2; --panel:#fbf4f5; --panel2:#f4e4e8; --ink:#3a2530; --muted:#7a5a66;
+    --felt:#8a4a61; --felt2:#6d374d; --feltlight:#a05f76; --line:#d8bcc4;
+    --gold:#a87f2d; --gold2:#c9a44a; --accent:#6d374d; --accentink:#f9eef1;
+    --shadow:0 10px 28px rgba(74,39,54,.22);
+    --deep1:#4a2736; --deep2:#331a26; --heroseat1:#573040; --heroseat2:#3d2230;
+    --deepink:#f9eef1; --deepmuted:#d3b3bf; --deeplabel:#e3c9a8; --deepgold:#eecf8f;
+    --veil:rgba(46,20,32,.52); --veilsoft:rgba(46,20,32,.34);
+    --veilstrong:rgba(46,20,32,.95); --veilmenu:rgba(56,27,40,.96);
+    --emptybg:rgba(74,39,54,.45);
+    --seatbg:rgba(251,244,245,.97); --seatink:#3a2530; --seatmuted:#7a5a66;
+    --seatact:#5f3d4b; --seatpos:#96602a;
+    --back1:#5e2a44; --back2:#743550;
+    --money1:#a05f76; --money2:#8a4a61; --money3:#6d374d;
+    --moneyband1:#5a2e40; --moneyband2:#452233; --moneysub:#ecd3dc;
+  }
+  :root[data-theme="red"]{
+    --bg:#e9ded8; --panel:#f7f1ea; --panel2:#eee2d8; --ink:#33201d; --muted:#756058;
+    --felt:#7a2a2e; --felt2:#5d1f23; --feltlight:#8f3a3e; --line:#cfb8ac;
+    --gold:#a87f2d; --gold2:#c9a44a; --accent:#5d1f23; --accentink:#f7ece6;
+    --shadow:0 10px 28px rgba(61,26,28,.22);
+    --deep1:#3d1a1c; --deep2:#2a1113; --heroseat1:#4a2224; --heroseat2:#331719;
+    --deepink:#f7ece6; --deepmuted:#cdb0a6;
+    --veil:rgba(36,12,14,.52); --veilsoft:rgba(36,12,14,.34);
+    --veilstrong:rgba(36,12,14,.95); --veilmenu:rgba(46,18,20,.96);
+    --emptybg:rgba(61,26,28,.45);
+    --seatbg:rgba(247,241,234,.97); --seatink:#33201d; --seatmuted:#756058;
+    --seatact:#573b36;
+    --back1:#26262a; --back2:#34343a;
+    --money1:#8f3a3e; --money2:#73292d; --money3:#571f23;
+    --moneyband1:#4a1a1e; --moneyband2:#381316; --moneysub:#e8c9c2;
+  }
+  :root[data-theme="black"]{
+    --bg:#dedbd6; --panel:#f4f2ee; --panel2:#e7e3dc; --ink:#222222; --muted:#5f5c57;
+    --felt:#3a3a40; --felt2:#2a2a2f; --feltlight:#4a4a52; --line:#c2beb6;
+    --gold:#a87f2d; --gold2:#c9a44a; --accent:#2a2a2f; --accentink:#f2efe8;
+    --shadow:0 10px 28px rgba(20,20,24,.24);
+    --deep1:#1f1f23; --deep2:#141417; --heroseat1:#2c2c31; --heroseat2:#1c1c20;
+    --deepink:#f2efe8; --deepmuted:#b8b4aa;
+    --veil:rgba(10,10,12,.52); --veilsoft:rgba(10,10,12,.34);
+    --veilstrong:rgba(10,10,12,.95); --veilmenu:rgba(22,22,26,.96);
+    --emptybg:rgba(28,28,32,.45);
+    --seatbg:rgba(244,242,238,.97); --seatink:#222222; --seatmuted:#5f5c57;
+    --seatact:#44423e;
+    --back1:#17171a; --back2:#26262b;
+    --money1:#4a4a52; --money2:#35353c; --money3:#26262c;
+    --moneyband1:#1d1d21; --moneyband2:#131316; --moneysub:#cfccc4;
   }
   @media (prefers-color-scheme: dark){
     :root{
       --bg:#101812; --panel:#1a241c; --panel2:#222e24; --ink:#ece7d8; --muted:#a7b3a4;
-      --felt:#1e4632; --felt2:#173826; --line:#3a4a3c; --gold:#c9a44a; --gold2:#e0c06a;
-      --red:#e07a6a; --card:#f7f2e4; --cardink:#1c1c1c; --accent:#c9a44a; --accentink:#1d2a22;
+      --felt:#1e4632; --felt2:#173826; --feltlight:#2a5a40; --line:#3a4a3c;
+      --gold:#c9a44a; --gold2:#e0c06a;
+      --red:#e07a6a; --card:#f7f2e4; --accent:#c9a44a; --accentink:#1d2a22;
       --warn:#e0b45a; --shadow:0 10px 28px rgba(0,0,0,.5);
+    }
+    :root[data-theme="blue"]{
+      --bg:#0d141d; --panel:#16202c; --panel2:#1d2a39; --ink:#e8edf4; --muted:#a3b2c4;
+      --felt:#21405e; --felt2:#18324c; --feltlight:#2d5278; --line:#33465c;
+      --gold:#c9a44a; --gold2:#e0c06a; --red:#e07a6a; --card:#f4f6f9;
+      --accent:#c9a44a; --accentink:#1a2739; --warn:#e0b45a;
+    }
+    :root[data-theme="sakura"]{
+      --bg:#1a1116; --panel:#261920; --panel2:#30212a; --ink:#f3e6ea; --muted:#c2a3ae;
+      --felt:#6d374d; --felt2:#552a3c; --feltlight:#845065; --line:#4a3440;
+      --gold:#c9a44a; --gold2:#e0c06a; --red:#e58a7d; --card:#faf2f4;
+      --accent:#c9a44a; --accentink:#3a2530; --warn:#e0b45a;
+    }
+    :root[data-theme="red"]{
+      --bg:#171010; --panel:#241819; --panel2:#2e2021; --ink:#f0e4de; --muted:#bfa79e;
+      --felt:#5d1f23; --felt2:#47181c; --feltlight:#733034; --line:#4a3335;
+      --gold:#c9a44a; --gold2:#e0c06a; --red:#e07a6a; --card:#f9f2ec;
+      --accent:#c9a44a; --accentink:#33201d; --warn:#e0b45a;
+    }
+    :root[data-theme="black"]{
+      --bg:#0e0e10; --panel:#1a1a1d; --panel2:#232327; --ink:#ece9e2; --muted:#aaa69d;
+      --felt:#2e2e34; --felt2:#222227; --feltlight:#3d3d45; --line:#3a3a40;
+      --gold:#c9a44a; --gold2:#e0c06a; --red:#e07a6a; --card:#f5f3ee;
+      --accent:#c9a44a; --accentink:#222222; --warn:#e0b45a;
     }
   }
   *{box-sizing:border-box}
@@ -42,7 +165,7 @@
      clock bar is shown, so the status icons stay readable. In the
      one-viewport game layout the table flexes shorter to absorb it. */
   body{margin:0;color:var(--ink);
-    background:linear-gradient(180deg,#1b2b21 0,#101a13 env(safe-area-inset-top,0px),
+    background:linear-gradient(180deg,var(--deep1) 0,var(--deep2) env(safe-area-inset-top,0px),
       var(--bg) env(safe-area-inset-top,0px));
     font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
     padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));}
@@ -56,16 +179,16 @@
   /* ---------- start screen ---------- */
   /* app-name logo banner: centred two-line lockup on dark felt */
   .start-hero{position:relative;overflow:hidden;text-align:center;
-    background:radial-gradient(ellipse at 50% 0%,#35634c 0%,#1d3a2a 58%,#12241a 100%);
+    background:radial-gradient(ellipse at 50% 0%,var(--feltlight) 0%,var(--deep1) 58%,var(--deep2) 100%);
     border:1.5px solid var(--gold2);border-radius:18px;
     padding:17px 14px 15px;margin:2px 0 10px;box-shadow:var(--shadow)}
   .start-hero::before{content:"";position:absolute;inset:6px;border:1px solid rgba(224,192,106,.45);
     border-radius:13px;pointer-events:none}
   .start-hero h1{margin:0;line-height:1.15}
-  .start-hero .logo-line1{display:block;white-space:nowrap;color:#f4f1e8;
+  .start-hero .logo-line1{display:block;white-space:nowrap;color:var(--deepink);
     font-size:clamp(29px,8.2vw,42px);font-weight:800;letter-spacing:.045em;
     text-shadow:0 2px 8px rgba(0,0,0,.45)}
-  .start-hero .logo-line2{display:block;white-space:nowrap;color:#e8cd7d;
+  .start-hero .logo-line2{display:block;white-space:nowrap;color:var(--deepgold);
     font-size:clamp(17px,5vw,24px);font-weight:800;letter-spacing:.42em;text-indent:.42em;
     margin-top:6px;text-shadow:0 1px 6px rgba(0,0,0,.45)}
   .lead{color:var(--muted);line-height:1.6;margin:0;max-width:42em;font-size:14px}
@@ -94,7 +217,7 @@
   .notes ul{margin:0;padding-left:1.2em}
   .notes a{color:var(--gold);word-break:break-all}
   .start-btn{display:block;width:100%;margin:14px 0 6px;padding:15px;border:none;border-radius:14px;
-    background:var(--felt);color:#f4f1e8;font-size:20px;font-weight:700;letter-spacing:.08em;box-shadow:var(--shadow)}
+    background:var(--felt);color:var(--deepink);font-size:20px;font-weight:700;letter-spacing:.08em;box-shadow:var(--shadow)}
   .start-btn:active{transform:translateY(1px)}
   /* tiny build stamp: tells a cached copy from the current one */
   .build-tag{text-align:right;font-size:10px;color:var(--muted);opacity:.65;margin:2px 2px 0}
@@ -131,10 +254,56 @@
   .field-card .fs-range{font-weight:800;font-size:16px}
   .field-card .fs-sub{display:block;font-size:11px;color:var(--muted);margin-top:2px}
   .start-warn{text-align:center;color:var(--warn);font-size:13.5px;line-height:1.7;margin:6px 0 0}
+  /* colour theme select: five felt swatches, each with the black /
+     yellow / red chips on it so the chip contrast can be judged
+     before choosing. A normal setting, also switchable in game
+     from the small 「色」pill in the table's top-right corner. */
+  .theme-select{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:10px 0 2px}
+  .theme-select .fs-label{grid-column:1/-1;font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.08em}
+  .theme-select .fs-label small{font-weight:600;letter-spacing:0;margin-left:6px}
+  .theme-card{display:block;background:var(--panel);border:1.5px solid var(--line);border-radius:12px;
+    padding:7px 2px 6px;text-align:center;cursor:pointer;box-shadow:var(--shadow)}
+  .theme-card:has(input:checked){border-color:var(--gold);outline:2px solid var(--gold2);outline-offset:-4px;background:var(--panel2)}
+  .theme-card:has(input:focus-visible){outline:2px solid var(--gold);outline-offset:2px}
+  .theme-card input{position:absolute;opacity:0;width:1px;height:1px}
+  .theme-swatch{display:flex;align-items:center;justify-content:center;gap:2.5px;
+    width:44px;height:26px;margin:0 auto 4px;border-radius:7px;background:var(--sw);
+    box-shadow:inset 0 0 0 1.5px rgba(224,192,106,.55),inset 0 0 10px rgba(0,0,0,.35)}
+  .theme-swatch i{width:9px;height:6px;border-radius:50%;flex:none;
+    border:1.2px dashed rgba(255,255,255,.95);box-shadow:0 1px 1px rgba(0,0,0,.5)}
+  .theme-swatch i.c100{background:#171717}
+  .theme-swatch i.c5000{background:#e3b505;border-color:rgba(60,45,0,.8)}
+  .theme-swatch i.c25000{background:#c1272d}
+  .theme-card .th-name{display:block;font-weight:800;font-size:12px;line-height:1.25;white-space:nowrap}
+  .theme-card .th-sub{display:block;font-size:9px;color:var(--muted);font-weight:700;line-height:1.3;white-space:nowrap}
+  @media (max-width:620px){.theme-select{margin-top:8px}.theme-swatch{width:40px}}
+  /* in-game theme switch: a small pill mirroring the DBG pill in
+     the opposite corner, clear of every fixed seat slot; the menu
+     drops below it only while open */
+  #themeWrap{position:absolute;right:8px;top:8px;z-index:30}
+  #themeBtn{min-height:0;height:21px;padding:0 8px;border-radius:999px;
+    border:1px solid rgba(224,192,106,.32);background:var(--veilsoft);
+    color:var(--deepgold);opacity:.85;font-size:8.5px;font-weight:800;
+    letter-spacing:.1em;line-height:1;display:flex;align-items:center;gap:4px}
+  #themeBtn .th-dot{width:9px;height:9px;border-radius:50%;background:var(--felt);
+    box-shadow:inset 0 0 0 1.2px rgba(224,192,106,.8)}
+  #themeBtn[aria-expanded="true"]{background:var(--veilstrong);opacity:1;
+    border-color:rgba(224,192,106,.6)}
+  #themeMenu{position:absolute;right:0;top:27px;width:178px;
+    background:var(--veilmenu);border:1px solid rgba(201,164,74,.55);
+    border-radius:12px;padding:5px;box-shadow:0 10px 26px rgba(0,0,0,.5)}
+  #themeMenu[hidden]{display:none}
+  .theme-item{display:flex;width:100%;min-height:38px;align-items:center;gap:8px;
+    background:none;border:none;color:var(--deepink);font-size:12.5px;font-weight:700;
+    text-align:left;padding:6px 8px;border-radius:8px;white-space:nowrap}
+  .theme-item:active{background:rgba(244,241,232,.12)}
+  .theme-item .theme-swatch{width:34px;height:20px;margin:0;flex:none}
+  .theme-item .th-sub{font-size:9.5px;color:var(--deepmuted);font-weight:700}
+  .theme-item .state{margin-left:auto;font-size:11px;color:var(--deepgold);font-weight:800}
 
   /* ---------- tournament clock bar (always on top) ---------- */
-  #statusBar{position:sticky;top:0;z-index:30;background:linear-gradient(180deg,#1b2b21,#101a13);
-    color:#f0ead6;border-bottom:2px solid var(--gold2);flex:none;
+  #statusBar{position:sticky;top:0;z-index:30;background:linear-gradient(180deg,var(--deep1),var(--deep2));
+    color:var(--deepink);border-bottom:2px solid var(--gold2);flex:none;
     padding:calc(5px + env(safe-area-inset-top,0px)) 10px 6px;
     height:calc(var(--clock-h) + env(safe-area-inset-top,0px));
     box-shadow:0 4px 14px rgba(10,18,12,.35)}
@@ -145,8 +314,8 @@
   #ckClock{font-size:clamp(20px,5.8vw,26px);font-weight:800;line-height:1;letter-spacing:.02em}
   .ck-blinds{flex:1;text-align:center;min-width:0}
   #ckBlinds{font-size:clamp(14px,4.35vw,20px);font-weight:800;line-height:1.1;white-space:nowrap}
-  #ckAnte{font-size:10.5px;color:#cdbd8d;font-weight:700;letter-spacing:.04em;white-space:nowrap}
-  #awayBtn{background:none;border:1.5px solid var(--gold2);color:#e8cd7d;border-radius:9px;
+  #ckAnte{font-size:10.5px;color:var(--deeplabel);font-weight:700;letter-spacing:.04em;white-space:nowrap}
+  #awayBtn{background:none;border:1.5px solid var(--gold2);color:var(--deepgold);border-radius:9px;
     padding:3px 7px;font-size:11.5px;font-weight:800;min-height:34px;white-space:nowrap}
   #awayBtn.away{background:var(--gold2);color:#241a05}
   #seatOutBtn{background:none;border:1.5px solid #e07a6a;color:#f0a294;border-radius:9px;
@@ -167,9 +336,9 @@
   .ck-cell.c-next{grid-area:next} .ck-cell.c-remain{grid-area:remain}
   .ck-cell.c-avg{grid-area:avg} .ck-cell.c-reg{grid-area:reg} .ck-cell.c-break{grid-area:break}
   #ckNext{letter-spacing:0}
-  .ck-cell .k{font-size:9px;color:#b7a97e;letter-spacing:.1em;font-weight:700;white-space:nowrap;line-height:1.2;height:11px}
+  .ck-cell .k{font-size:9px;color:var(--deeplabel);letter-spacing:.1em;font-weight:700;white-space:nowrap;line-height:1.2;height:11px}
   .ck-cell .v{font-size:11.5px;font-weight:800;line-height:1.25;height:15px;white-space:nowrap;overflow:hidden;letter-spacing:-.01em}
-  .ck-cell .v small{font-size:8.5px;color:#b7a97e;font-weight:700}
+  .ck-cell .v small{font-size:8.5px;color:var(--deeplabel);font-weight:700}
   @media (max-width:620px){
     #ckLevel{font-size:11px}
     .ck-main{gap:7px} .ck-cell .v{font-size:10.5px} #ckNext{font-size:10.5px}
@@ -190,19 +359,19 @@
   /* final-table photo break: overlay panel inside the table, layout stays fixed */
   #ftPhoto{position:absolute;inset:10px;z-index:20;display:flex;flex-direction:column;
     align-items:center;justify-content:center;gap:6px;text-align:center;
-    background:rgba(9,17,12,.95);border:1.5px solid var(--gold2);border-radius:20px;
-    color:#f4f1e8;padding:14px 16px}
+    background:var(--veilstrong);border:1.5px solid var(--gold2);border-radius:20px;
+    color:var(--deepink);padding:14px 16px}
   #ftPhoto[hidden]{display:none}
-  #ftPhoto .ft-title{font-size:clamp(16px,4.6vw,22px);font-weight:800;letter-spacing:.06em;color:#e8cd7d}
+  #ftPhoto .ft-title{font-size:clamp(16px,4.6vw,22px);font-weight:800;letter-spacing:.06em;color:var(--deepgold)}
   #ftPhoto .ft-count{font-size:clamp(30px,9vw,44px);font-weight:800;line-height:1.05}
-  #ftPhoto .ft-sub{font-size:11.5px;color:#cdbd8d;font-weight:700}
+  #ftPhoto .ft-sub{font-size:11.5px;color:var(--deeplabel);font-weight:700}
   #ftPhoto .ft-list{display:flex;flex-direction:column;gap:3px;width:min(430px,100%);margin-top:4px}
   #ftPhoto .ft-row{display:flex;align-items:baseline;gap:8px;font-size:13px;
     background:rgba(244,241,232,.07);border-radius:8px;padding:4px 10px}
-  #ftPhoto .ft-row .seat-no{color:#cdbd8d;font-weight:800;font-size:11px;min-width:44px;text-align:left}
+  #ftPhoto .ft-row .seat-no{color:var(--deeplabel);font-weight:800;font-size:11px;min-width:44px;text-align:left}
   #ftPhoto .ft-row .nm{flex:1;text-align:left;font-weight:700;white-space:nowrap;overflow:hidden}
   #ftPhoto .ft-row .stk{font-weight:800;white-space:nowrap}
-  #ftPhoto .ft-row .stk small{color:#cdbd8d;font-weight:700;margin-left:5px}
+  #ftPhoto .ft-row .stk small{color:var(--deeplabel);font-weight:700;margin-left:5px}
   #ftPhoto .ft-row.hero{background:rgba(201,164,74,.22);outline:1px solid var(--gold2)}
   @media (max-height:700px){
     #ftPhoto{gap:3px;padding:8px 12px}
@@ -214,15 +383,15 @@
      font until the whole message fits, so long dealer / balancing /
      hand-for-hand text is never clipped at the top or bottom. */
   #tableCenter{position:absolute;left:50%;top:49.5%;transform:translate(-50%,-50%);width:40.5%;height:138px;
-    text-align:center;color:#f4f1e8;pointer-events:none;z-index:3;
-    background:rgba(9,17,12,.5);border-radius:12px;padding:3px 5px 4px;
+    text-align:center;color:var(--deepink);pointer-events:none;z-index:3;
+    background:var(--veil);border-radius:12px;padding:3px 5px 4px;
     display:flex;flex-direction:column;align-items:center;justify-content:center}
   #phaseMsg{text-wrap:balance;display:flex;align-items:center;justify-content:center;height:52px;flex:none;width:100%;
     font-size:10.5px;font-weight:700;line-height:1.28;text-shadow:0 1px 3px rgba(0,0,0,.5);overflow:hidden}
   #phaseMsgText{display:block;width:100%;text-align:center;overflow-wrap:anywhere}
-  #phaseMsg.announce{font-size:11px;font-weight:800;letter-spacing:.01em;color:#e8cd7d}
+  #phaseMsg.announce{font-size:11px;font-weight:800;letter-spacing:.01em;color:var(--deepgold)}
   #potGraphic{display:flex;align-items:flex-end;justify-content:center;gap:8px;height:46px;flex:none;width:100%}
-  #potBox{display:block;color:#e8cd7d;font-weight:800;font-size:15.5px;line-height:1.25;height:19px;flex:none;white-space:nowrap}
+  #potBox{display:block;color:var(--deepgold);font-weight:800;font-size:15.5px;line-height:1.25;height:19px;flex:none;white-space:nowrap}
   #turnTimer{display:block;color:#ffb1a3;font-weight:800;font-size:11.5px;line-height:1.25;height:12px;flex:none}
   /* called clock (TDA 2026 Rule 31): the centre box swaps its chip
      graphic for the floor announcement and the 25s + 5s countdown;
@@ -257,14 +426,14 @@
      centre panel / the felt in front of a seat. No denomination /
      count labels — the total amount sits beside the pile. */
   .pot-pile{display:flex;flex-direction:column;align-items:center;gap:2px}
-  .pot-pile .pile-label{font-size:8.5px;font-weight:800;letter-spacing:.03em;color:#cdbd8d;line-height:1.2;height:12px;white-space:nowrap}
+  .pot-pile .pile-label{font-size:8.5px;font-weight:800;letter-spacing:.03em;color:var(--deeplabel);line-height:1.2;height:12px;white-space:nowrap}
   .chipstack{display:flex;align-items:flex-end;justify-content:center;gap:3px;--chip-w:30px}
   .chipstack.small{gap:2px;--chip-w:22px}
   .chipcol{display:flex;flex-direction:column;align-items:center}
   .chip{display:block;width:var(--chip-w);height:calc(var(--chip-w)*.4);
     border-radius:50%;flex:none;box-sizing:border-box;position:relative;
     border:calc(.8px + var(--chip-w)*.06) dashed var(--spot,rgba(255,255,255,.95));
-    box-shadow:inset 0 0 0 calc(var(--chip-w)*.1) rgba(0,0,0,.20),0 1px 1px rgba(0,0,0,.35)}
+    box-shadow:inset 0 0 0 calc(var(--chip-w)*.1) rgba(0,0,0,.20),0 1px 2px rgba(0,0,0,.5)}
   /* centre face of the chip, covering the middle of the dashed
      rim so the edge spots read as spots, not stripes */
   .chip::before{content:"";position:absolute;
@@ -284,14 +453,14 @@
   .chip.d25000{background-color:#c1272d}
   .deck-graphic{display:flex;align-items:flex-end;gap:5px;height:30px}
   .deck-graphic .back{width:20px;height:29px}
-  .deck-graphic .deck-label{font-size:9.5px;font-weight:700;color:#cdbd8d;padding-bottom:3px}
+  .deck-graphic .deck-label{font-size:9.5px;font-weight:700;color:var(--deeplabel);padding-bottom:3px}
   /* burn card / face-down reshuffle, kept inside the centre box so it
      never covers a seat at phone widths */
   .burn-graphic{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;
     gap:1px;height:36px;flex:none}
   .burn-graphic .back{width:16px;height:23px;transform:rotate(-7deg)}
   .burn-graphic .dealer-label,.reshuffle-graphic .dealer-label{font-size:8.5px;font-weight:800;
-    letter-spacing:.04em;color:#e8cd7d;line-height:1.15;white-space:nowrap}
+    letter-spacing:.04em;color:var(--deepgold);line-height:1.15;white-space:nowrap}
   .reshuffle-graphic{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;
     gap:2px;height:36px;flex:none}
   .reshuffle-backs{display:flex;align-items:center}
@@ -306,7 +475,7 @@
   .shuffle-graphic{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;
     gap:2px;height:40px;flex:none}
   .shuffle-graphic .dealer-label{font-size:8.5px;font-weight:800;letter-spacing:.04em;
-    color:#e8cd7d;line-height:1.15;white-space:nowrap}
+    color:var(--deepgold);line-height:1.15;white-space:nowrap}
   .shuffle-backs{display:flex;align-items:center}
   .shuffle-backs .back{width:17px;height:24px;margin-left:-7px}
   .shuffle-backs .back:first-child{margin-left:0;transform:rotate(-9deg)}
@@ -348,7 +517,7 @@
   /* card backs at each seat: held group / pushed-forward group */
   .backs{display:flex;align-items:center;gap:2px;height:15px;margin-top:1px}
   .back{width:11px;height:15px;border-radius:2.5px;flex:none;
-    background:repeating-linear-gradient(45deg,#7e2a22 0 3px,#93352a 3px 6px);
+    background:repeating-linear-gradient(45deg,var(--back1) 0 3px,var(--back2) 3px 6px);
     border:1.5px solid #f4f1e8;box-shadow:0 1px 3px rgba(0,0,0,.35)}
   .backs .fwd{display:flex;gap:2px;margin-left:8px;transform:translateY(-2.5px)}
   .backs .fwd .back{outline:1.5px solid var(--gold2);outline-offset:0}
@@ -365,7 +534,7 @@
      each pile in open felt in front of its seat */
   #betLayer{position:absolute;inset:0;z-index:5;pointer-events:none}
   .betchips{position:absolute;pointer-events:none;display:flex;align-items:flex-end;gap:6px;
-    filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))}
+    filter:drop-shadow(0 2px 3px rgba(0,0,0,.55))}
   .betchips.fresh{animation:chipIn .32s ease-out}
   @keyframes chipIn{from{opacity:.2;scale:.55}to{opacity:1;scale:1}}
   /* hero's hand is face-up in the bar below the table, so no card
@@ -373,7 +542,7 @@
      front of it, centred */
   #heroChips{position:absolute;left:calc(50% + 30px);bottom:77px;transform:translateX(-50%);z-index:5;pointer-events:none;
     display:flex;align-items:flex-end;gap:6px;
-    filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))}
+    filter:drop-shadow(0 2px 3px rgba(0,0,0,.55))}
   #heroChips.fresh{animation:chipIn .32s ease-out}
   /* flying chips / cards overlay (dealer moves things around the felt) */
   #fxLayer{position:absolute;inset:0;z-index:6;pointer-events:none}
@@ -390,23 +559,23 @@
      centre panel and the hero seat never overlap at app-chrome
      table heights */
   .seat{position:absolute;width:min(29%,120px);transform:translate(-50%,-50%);z-index:2;
-    background:rgba(244,241,232,.97);color:#1d2a22;border-radius:9px;padding:3px 4px 4px;
+    background:var(--seatbg);color:var(--seatink);border-radius:9px;padding:3px 4px 4px;
     border:2px solid transparent;box-shadow:0 3px 9px rgba(0,0,0,.25)}
   .seat.acting{border-color:var(--gold2);box-shadow:0 0 0 3px rgba(224,192,106,.75),0 3px 9px rgba(0,0,0,.3)}
   .seat.folded{opacity:.42}
   .seat .nm{font-weight:700;font-size:8.7px;letter-spacing:-.03em;line-height:1.3;display:flex;justify-content:space-between;align-items:center;gap:2px;white-space:nowrap;min-width:0}
   .seat .nm>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
   .seat .female{color:#b03a2e;font-size:8px;font-weight:800;margin-left:0}
-  .seat .pos{color:#8a5a12;font-size:8.4px;font-weight:800;letter-spacing:-.02em;flex:none}
+  .seat .pos{color:var(--seatpos);font-size:8.4px;font-weight:800;letter-spacing:-.02em;flex:none}
   .marker{display:inline-block;border-radius:999px;padding:0 4px;font-size:8.5px;font-weight:800;line-height:1.55;vertical-align:1px}
-  .marker.blind{background:#1d2a22;color:#e8cd7d}
+  .marker.blind{background:var(--deep2);color:var(--deepgold)}
   /* fixed seat numbers 1-7: every seat keeps its number and its
      place on the felt whatever the table size; an unoccupied seat
      is drawn as an empty seat, never collapsed away */
-  .seat .seat-no{color:#8a7a4a;font-size:8px;font-weight:800;margin-right:1px}
-  .seat.empty-seat{background:rgba(20,38,28,.45);border:1.5px dashed rgba(224,192,106,.4);
-    box-shadow:none;color:#b9c4b2;text-align:center;padding:7px 5px 8px}
-  .seat.empty-seat .seat-no{color:#cdbd8d;font-size:10px;margin-right:3px}
+  .seat .seat-no{color:var(--seatpos);font-size:8px;font-weight:800;margin-right:1px}
+  .seat.empty-seat{background:var(--emptybg);border:1.5px dashed rgba(224,192,106,.4);
+    box-shadow:none;color:var(--deepmuted);text-align:center;padding:7px 5px 8px}
+  .seat.empty-seat .seat-no{color:var(--deeplabel);font-size:10px;margin-right:3px}
   .seat.empty-seat .empty-label{font-size:10px;font-weight:700;letter-spacing:.14em}
   /* the physical dealer button: one white disc that lives on the
      felt itself (#btnDisc, a direct child of the table box), never
@@ -438,25 +607,25 @@
      menu stays reachable during the photo break */
   #debugWrap{position:absolute;left:8px;top:8px;z-index:30}
   #debugBtn{min-height:0;height:21px;padding:0 8px;border-radius:999px;
-    border:1px solid rgba(224,192,106,.32);background:rgba(9,17,12,.34);
-    color:rgba(232,205,125,.68);font-size:8.5px;font-weight:800;
+    border:1px solid rgba(224,192,106,.32);background:var(--veilsoft);
+    color:var(--deepgold);opacity:.85;font-size:8.5px;font-weight:800;
     letter-spacing:.1em;line-height:1}
-  #debugBtn[aria-expanded="true"]{background:rgba(9,17,12,.72);color:#e8cd7d;
+  #debugBtn[aria-expanded="true"]{background:var(--veilstrong);color:var(--deepgold);opacity:1;
     border-color:rgba(224,192,106,.6)}
   #debugBtn.reveal-on{background:rgba(201,164,74,.85);color:#241a05;
     border-color:rgba(224,192,106,.9)}
   #debugMenu{position:absolute;left:0;top:27px;width:204px;
-    background:rgba(13,24,17,.96);border:1px solid rgba(201,164,74,.55);
+    background:var(--veilmenu);border:1px solid rgba(201,164,74,.55);
     border-radius:12px;padding:5px;box-shadow:0 10px 26px rgba(0,0,0,.5)}
   #debugMenu[hidden]{display:none}
   .debug-item{display:flex;width:100%;min-height:38px;align-items:center;
     justify-content:space-between;gap:8px;background:none;border:none;
-    color:#f4f1e8;font-size:12.5px;font-weight:700;text-align:left;
+    color:var(--deepink);font-size:12.5px;font-weight:700;text-align:left;
     padding:7px 8px;border-radius:8px;white-space:nowrap}
   .debug-item:active{background:rgba(244,241,232,.12)}
   .debug-item:disabled{opacity:.38;cursor:default}
-  .debug-item .state{font-size:10.5px;color:#e8cd7d;font-weight:800}
-  .debug-note{font-size:10px;color:#b9c4b2;line-height:1.5;padding:3px 8px 6px}
+  .debug-item .state{font-size:10.5px;color:var(--deepgold);font-weight:800}
+  .debug-note{font-size:10px;color:var(--deepmuted);line-height:1.5;padding:3px 8px 6px}
   /* event log inside the DBG menu only: chronological text the
      user can screenshot, newest at the bottom, scrollable back
      through the recent events. Never on the normal screen. */
@@ -464,13 +633,13 @@
   #debugLog{border-top:1px solid rgba(201,164,74,.35);margin-top:4px;
     padding:6px 8px 4px}
   #debugLog[hidden]{display:none}
-  .debug-log-head{font-size:10px;font-weight:800;color:#e8cd7d;
+  .debug-log-head{font-size:10px;font-weight:800;color:var(--deepgold);
     letter-spacing:.06em;margin-bottom:4px}
   #debugLogBody{max-height:44vh;overflow-y:auto;-webkit-overflow-scrolling:touch;
-    font-size:11px;line-height:1.55;color:#eef2e6;word-break:break-word}
+    font-size:11px;line-height:1.55;color:var(--deepink);word-break:break-word}
   #debugLogBody .lg{padding:2px 0;border-bottom:1px solid rgba(244,241,232,.07)}
   #debugLogBody .lg:last-child{border-bottom:none}
-  #debugLogBody .lt{color:#b9c4b2;font-variant-numeric:tabular-nums;
+  #debugLogBody .lt{color:var(--deepmuted);font-variant-numeric:tabular-nums;
     margin-right:6px;white-space:nowrap}
   /* debug reveal: discarded / muck-bound cards sit in their own
      dimmed group beside the held hand, like the pushed-forward
@@ -499,12 +668,12 @@
   .allin-marker.outer-left{left:4px}
   .allin-marker.outer-right{right:4px}
   .seat .stk{font-size:11.5px;line-height:1.2;min-height:1.2em;overflow:hidden;text-overflow:ellipsis;font-weight:800;white-space:nowrap}
-  .seat .stk small{color:#5c6a5f;font-weight:600;font-size:9.5px}
+  .seat .stk small{color:var(--seatmuted);font-weight:600;font-size:9.5px}
   .allin-pill{display:inline-block;background:#b03a2e;color:#fff;border-radius:4px;padding:0 5px;
     font-size:9.5px;font-weight:800;letter-spacing:.07em;vertical-align:1px;margin-left:4px;line-height:1.6}
-  .seat .act{font-size:9.5px;letter-spacing:-.02em;color:#41503f;line-height:1.3;min-height:1.3em;
+  .seat .act{font-size:9.5px;letter-spacing:-.02em;color:var(--seatact);line-height:1.3;min-height:1.3em;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .seat .bet{position:absolute;top:-10px;left:6px;background:#1d2a22;color:#e0c06a;font-size:10px;
+  .seat .bet{position:absolute;top:-10px;left:6px;background:var(--deep2);color:var(--deepgold);font-size:10px;
     font-weight:800;border-radius:999px;padding:0 7px;z-index:3;line-height:1.55;box-shadow:0 1px 4px rgba(0,0,0,.35)}
   .seat .bet.allin-bet{background:#b03a2e;color:#fff}
   .seat .bet.ante-bet{left:auto;right:6px;top:-14px;background:var(--gold2);color:#3a2c08}
@@ -523,7 +692,7 @@
      times during one exchange -- the hero seat reuses its label
      element, which is why only other players' labels flickered */
   .chip-label.fresh{animation:chipLabelIn .25s ease-out}
-  .chip-label.exchange{background:#1d2a22;color:#e8cd7d;border-color:#c9a44a}
+  .chip-label.exchange{background:var(--deep2);color:var(--deepgold);border-color:var(--gold2)}
   .chip-label.center{top:-25px}
   #heroSeat .chip-label{top:-32px}
   @keyframes chipLabelIn{from{opacity:0;transform:translate(-50%,5px)}
@@ -533,10 +702,10 @@
   .mini{background:var(--card);border:1px solid #c3bda6;border-radius:4px;padding:0 1px;flex:1;
     text-align:center;font-size:9px;font-weight:700;color:var(--cardink);white-space:nowrap;line-height:1.55}
   .mini.red{color:#b03a2e}
-  .seat .drawn{font-size:10px;color:#8a5a12;font-weight:800}
+  .seat .drawn{font-size:10px;color:var(--seatpos);font-weight:800}
   /* hero seat: always bottom center */
   #heroSeat{left:50%;top:auto;bottom:6px;transform:translateX(-50%);width:min(40%,176px);height:60px;z-index:4;
-    background:linear-gradient(180deg,#24382b,#16241b);color:#f4f1e8;border:2.5px solid var(--gold2);
+    background:linear-gradient(180deg,var(--heroseat1),var(--heroseat2));color:var(--deepink);border:2.5px solid var(--gold2);
     box-shadow:0 0 0 2px rgba(224,192,106,.35),0 5px 14px rgba(0,0,0,.4);text-align:center;padding:4px 8px 5px}
   #heroSeat.acting{box-shadow:0 0 0 4px rgba(224,192,106,.85),0 5px 14px rgba(0,0,0,.4)}
   #heroSeat.folded{opacity:.55}
@@ -545,15 +714,15 @@
     font-size:9.5px;border-radius:5px;padding:1px 6px;white-space:nowrap;z-index:2}
   #heroSeat .you{display:inline-block;background:#b03a2e;color:#fff;font-weight:800;font-size:10px;
     letter-spacing:.14em;border-radius:5px;padding:1px 8px;vertical-align:2px}
-  #hsPos{font-size:16px;font-weight:800;color:#e8cd7d;margin-left:7px;letter-spacing:.03em}
+  #hsPos{font-size:16px;font-weight:800;color:var(--deepgold);margin-left:7px;letter-spacing:.03em}
   #heroSeat>div:first-child{white-space:nowrap;line-height:18px}
-  #heroSeat .stk{color:#f4f1e8;font-size:12.5px;line-height:15px;min-height:15px}
+  #heroSeat .stk{color:var(--deepink);font-size:12.5px;line-height:15px;min-height:15px}
   #heroSeat .act{line-height:11px;min-height:11px}
-  #heroSeat .stk small{color:#b9c4b2}
-  #heroSeat .act{color:#cfd8c8}
+  #heroSeat .stk small{color:var(--deepmuted)}
+  #heroSeat .act{color:var(--deepmuted)}
   #heroSeat .bet{top:-10px;left:10px}
   #heroSeat .bet.ante-bet{left:auto;right:10px;top:-10px}
-  #hsSeatNo{color:#cdbd8d;font-size:10px;font-weight:800;margin-left:6px;vertical-align:2px}
+  #hsSeatNo{color:var(--deeplabel);font-size:10px;font-weight:800;margin-left:6px;vertical-align:2px}
   /* the hero's all-in marker stands wholly outside the hero seat
      on the felt to its left (left:-40px = 2px clear of the seat's
      left edge), so it never covers the stack line; clear of the
@@ -594,8 +763,8 @@
   /* away from the table the hero's hand is dealt face-down: the
      backs show, the faces never do, until the next hand after
      returning */
-  .hcard.backface{background:repeating-linear-gradient(45deg,#7e2a22 0 4px,#93352a 4px 8px);
-    border:2px solid #f4f1e8;box-shadow:inset 0 0 0 2px rgba(126,42,34,.85),0 3px 8px rgba(0,0,0,.25);
+  .hcard.backface{background:repeating-linear-gradient(45deg,var(--back1) 0 4px,var(--back2) 4px 8px);
+    border:2px solid #f4f1e8;box-shadow:inset 0 0 0 2px var(--back1),0 3px 8px rgba(0,0,0,.25);
     cursor:default}
   @media (max-width:420px){.hcard{width:37px;height:52px}.hcard .r{font-size:17px}.hcard .s{font-size:14px}.hero-info{flex-basis:104px}#heroPos{font-size:16px}
     #heroSeat .you{padding:1px 5px}#hsPos{font-size:14px;margin-left:4px}
@@ -611,8 +780,8 @@
     height:var(--act-row-h);min-height:var(--act-row-h);white-space:nowrap}
   .act-btn:disabled{opacity:.36;filter:grayscale(.55);cursor:default;box-shadow:none}
   .act-btn small{display:inline;font-size:12px;font-weight:700;color:var(--muted);margin-left:7px}
-  .act-btn.primary{background:var(--felt);color:#f4f1e8;border-color:var(--felt2)}
-  .act-btn.primary small{color:#cfd8c8}
+  .act-btn.primary{background:var(--felt);color:var(--deepink);border-color:var(--felt2)}
+  .act-btn.primary small{color:var(--deepmuted)}
   .act-btn.danger{border-color:var(--red);color:var(--red)}
   /* pre-action toggles live in their own reserved strip above the
      hero hand panel, well away from the action row below it: a tap
@@ -629,13 +798,13 @@
     white-space:nowrap;visibility:hidden}
   .pre-btn:not(:disabled){visibility:visible}
   .pre-btn small{display:inline;font-size:10.5px;font-weight:700;color:var(--muted);margin-left:6px}
-  .pre-btn.primary{background:var(--felt);color:#f4f1e8;border-color:var(--felt2)}
-  .pre-btn.primary small{color:#cfd8c8}
+  .pre-btn.primary{background:var(--felt);color:var(--deepink);border-color:var(--felt2)}
+  .pre-btn.primary small{color:var(--deepmuted)}
   .pre-btn.danger{border-color:var(--red);color:var(--red)}
   .pre-btn.pre-sel{background:var(--red);border-color:var(--red);color:#fff;
     box-shadow:inset 0 0 0 2px rgba(255,255,255,.55)}
   .pre-btn.pre-sel small{color:#f3d9d4}
-  .pre-btn.pat-sel{background:var(--felt);border-color:var(--gold);color:#f4f1e8;
+  .pre-btn.pat-sel{background:var(--felt);border-color:var(--gold);color:var(--deepink);
     box-shadow:inset 0 0 0 2px var(--gold2)}
   .pre-btn.pat-sel small{color:#e8d9ae}
   .pre-btn.checkfold{font-size:12.5px;letter-spacing:-.03em}
@@ -644,8 +813,8 @@
     box-shadow:inset 0 0 0 2px rgba(255,255,255,.6)}
   .pre-btn.cf-sel small{color:#5a4710}
   .pre-btn:active{transform:translateY(1px)}
-  .act-btn.allin{background:#1d2a22;color:#e0c06a;border-color:#1d2a22}
-  .act-btn.allin small{color:#b9ac83}
+  .act-btn.allin{background:var(--deep2);color:var(--deepgold);border-color:var(--deep2)}
+  .act-btn.allin small{color:var(--deeplabel)}
   .act-btn:active{transform:translateY(1px)}
   .raise-box{background:var(--panel);border:1.5px solid var(--line);border-radius:10px;padding:6px 8px;
     height:var(--raise-h);flex:none;display:flex;flex-direction:column;gap:5px}
@@ -662,8 +831,8 @@
   .preset{flex:1 1 0;border:1.5px solid var(--line);background:var(--panel2);color:var(--ink);
     border-radius:8px;font-weight:700;padding:4px 2px;font-size:11.5px;min-height:0;height:100%;white-space:nowrap;overflow:hidden}
   .preset-go{flex:1.7 1 0;border-radius:8px;border:1.5px solid var(--felt2);background:var(--felt);
-    color:#f4f1e8;font-weight:800;font-size:13.5px;min-height:0;height:100%;padding:4px 4px;white-space:nowrap}
-  .preset-go.allin{background:#1d2a22;color:#e0c06a;border-color:#1d2a22}
+    color:var(--deepink);font-weight:800;font-size:13.5px;min-height:0;height:100%;padding:4px 4px;white-space:nowrap}
+  .preset-go.allin{background:var(--deep2);color:var(--deepgold);border-color:var(--deep2)}
   .preset small{display:block;font-size:8.5px;color:var(--muted);font-weight:700;line-height:1.1}
   .preset.sel{border-color:var(--gold);background:var(--panel);outline:2px solid var(--gold2);outline-offset:-3px}
   .preset-row.post .preset{font-size:11px;line-height:1.15;padding:2px 1px}
@@ -694,7 +863,7 @@
   .modal-btns{display:flex;gap:10px;flex-wrap:wrap}
   .modal-btns button{flex:1 1 140px;border-radius:12px;font-weight:700;font-size:15px;padding:14px 6px;white-space:nowrap;
     border:1.5px solid var(--line);background:var(--panel2);color:var(--ink)}
-  .modal-btns button.primary{background:var(--felt);color:#f4f1e8;border-color:var(--felt2)}
+  .modal-btns button.primary{background:var(--felt);color:var(--deepink);border-color:var(--felt2)}
   .modal-btns button.danger{border-color:var(--red);color:var(--red);background:none}
   .result-hero{text-align:center;padding:22px 4px 4px}
   .result-hero .reason{color:var(--gold);font-weight:700;letter-spacing:.14em;font-size:13px}
@@ -708,13 +877,13 @@
   .ft-result{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:center;
     gap:18px 26px;margin:16px auto 6px}
   .money-card{position:relative;flex:none;width:min(300px,86vw);aspect-ratio:300/392;
-    background:linear-gradient(160deg,#33704f 0%,#24563c 55%,#1a4230 100%);
-    color:#f4f1e8;border-radius:4px;overflow:hidden;transform:rotate(-1.4deg);
+    background:linear-gradient(160deg,var(--money1) 0%,var(--money2) 55%,var(--money3) 100%);
+    color:var(--deepink);border-radius:4px;overflow:hidden;transform:rotate(-1.4deg);
     box-shadow:0 18px 38px rgba(10,20,14,.38),0 3px 8px rgba(10,20,14,.28),
       inset 0 0 0 1px rgba(232,205,125,.28),inset 0 1px 0 rgba(255,255,255,.14);
     font-family:"Helvetica Neue",Arial,"Hiragino Kaku Gothic ProN",sans-serif}
   .money-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:15.5%;
-    background:linear-gradient(180deg,#173d2a,#102c1e);
+    background:linear-gradient(180deg,var(--moneyband1),var(--moneyband2));
     border-right:1px solid rgba(201,164,74,.65)}
   .money-card .mc-body{position:absolute;inset:0 0 0 15.5%;display:flex;flex-direction:column;
     align-items:center;text-align:center;padding:13% 7% 9%}
@@ -724,11 +893,11 @@
   .money-card .mc-event{margin-top:5px;font-size:12.5px;font-weight:700;line-height:1.55;
     letter-spacing:.02em}
   .money-card .mc-sub{margin-top:2px;font-size:11px;font-weight:600;line-height:1.55;
-    color:#c9dcc9}
-  .money-card .mc-mark{margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:3px}
+    color:var(--moneysub)}
+  .money-card .mc-mark{margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--deepgold)}
   .money-card .mc-mark svg{width:40px;height:40px}
   .money-card .mc-mark .mc-mark-text{font-size:7.5px;font-weight:800;letter-spacing:.22em;
-    text-indent:.22em;color:#e8cd7d}
+    text-indent:.22em;color:var(--deepgold)}
   /* winner's chip tower beside the card: the whole winning stack,
      columns of up to twenty in back / middle / front rows -- the
      tallest at the back centre, shorter toward the front -- so it
@@ -820,8 +989,17 @@
       <label class="field-card"><input type="radio" name="field" value="120"><span class="fs-range num">120前後</span><span class="fs-sub">開始5〜12名</span></label>
     </div>
 
+    <div class="theme-select" role="radiogroup" aria-label="カラーテーマ">
+      <div class="fs-label">カラーテーマ（ラシャの色）<small>チップの色は共通・選択はこの端末に保持</small></div>
+      <label class="theme-card"><input type="radio" name="theme" value="green" checked><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">グリーン</span><span class="th-sub">定番</span></label>
+      <label class="theme-card"><input type="radio" name="theme" value="blue"><span class="theme-swatch" style="--sw:#2d4f6f" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">ブルー</span><span class="th-sub">JOPT参考</span></label>
+      <label class="theme-card"><input type="radio" name="theme" value="sakura"><span class="theme-swatch" style="--sw:#8a4a61" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">桜色</span><span class="th-sub">戦国参考</span></label>
+      <label class="theme-card"><input type="radio" name="theme" value="red"><span class="theme-swatch" style="--sw:#7a2a2e" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">赤</span><span class="th-sub">NIPPON参考</span></label>
+      <label class="theme-card"><input type="radio" name="theme" value="black"><span class="theme-swatch" style="--sw:#3a3a40" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">ブラック</span><span class="th-sub">マスターズ参考</span></label>
+    </div>
+
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-27-new-table-shuffle-wash</p>
+    <p class="build-tag">build 2026-12-27-color-themes</p>
 
   </section>
 
@@ -883,6 +1061,19 @@
           <div class="debug-note">早送り中は離席扱いで進行し、ブラインド／アンティが引かれます。ブレイクを挟む場合は次レベル開始まで進みます。</div>
         </div>
       </div>
+      <!-- colour theme switch: a normal setting, not debug; the
+           small pill in the top-right corner, menu only while open -->
+      <div id="themeWrap">
+        <button id="themeBtn" type="button" aria-haspopup="true" aria-expanded="false"
+          aria-label="カラーテーマ切り替え" title="カラーテーマ"><span class="th-dot" aria-hidden="true"></span>色</button>
+        <div id="themeMenu" hidden role="menu" aria-label="カラーテーマ">
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="true" data-theme="green"><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>グリーン <span class="th-sub">定番</span></span><span class="state">✓</span></button>
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="blue"><span class="theme-swatch" style="--sw:#2d4f6f" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブルー <span class="th-sub">JOPT参考</span></span><span class="state"></span></button>
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="sakura"><span class="theme-swatch" style="--sw:#8a4a61" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>桜色 <span class="th-sub">戦国参考</span></span><span class="state"></span></button>
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="red"><span class="theme-swatch" style="--sw:#7a2a2e" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>赤 <span class="th-sub">NIPPON参考</span></span><span class="state"></span></button>
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="black"><span class="theme-swatch" style="--sw:#3a3a40" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブラック <span class="th-sub">マスターズ参考</span></span><span class="state"></span></button>
+        </div>
+      </div>
     </div>
     <div id="preActionBar" aria-label="事前選択">
       <span class="pre-label">事前選択</span>
@@ -929,6 +1120,64 @@ const params = new URLSearchParams(location.search);
 const TEST = params.get("test") === "1";
 const AUTO = TEST && params.get("auto") === "1";
 const SPEED = TEST ? Math.min(600, Math.max(1, parseFloat(params.get("speed") || "60"))) : 1;
+
+/* Colour theme (felt + whole tone; chip colours never change).
+   A normal display setting: chosen on the start screen or from
+   the 「色」pill during play, kept on this device so the next
+   visit opens in the same theme. The head script has already
+   restored it before first paint; this syncs the controls. */
+const THEME_KEYS = ["green", "blue", "sakura", "red", "black"];
+const THEME_CHROME = {green:"#101a13", blue:"#0f1f33", sakura:"#331a26",
+  red:"#2a1113", black:"#141417"};
+function applyTheme(key, save){
+  if (!THEME_KEYS.includes(key)) key = "green";
+  document.documentElement.dataset.theme = key;
+  document.querySelectorAll('input[name="theme"]').forEach(r => {
+    r.checked = r.value === key; });
+  document.querySelectorAll(".theme-item").forEach(b => {
+    const on = b.dataset.theme === key;
+    b.setAttribute("aria-checked", on ? "true" : "false");
+    b.querySelector(".state").textContent = on ? "✓" : "";
+  });
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", THEME_CHROME[key]);
+  if (save){
+    try { localStorage.setItem("nl27sd-theme", key); } catch (e) {}
+  }
+  return key;
+}
+applyTheme(document.documentElement.dataset.theme || "green", false);
+document.querySelectorAll('input[name="theme"]').forEach(r =>
+  r.addEventListener("change", () => { if (r.checked) applyTheme(r.value, true); }));
+{
+  const btn = $("themeBtn"), menu = $("themeMenu");
+  const closeMenu = () => { menu.hidden = true;
+    btn.setAttribute("aria-expanded", "false"); };
+  btn.addEventListener("click", ev => {
+    ev.stopPropagation();
+    const open = menu.hidden;
+    menu.hidden = !open;
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  menu.querySelectorAll(".theme-item").forEach(b =>
+    b.addEventListener("click", () => { applyTheme(b.dataset.theme, true); closeMenu(); }));
+  document.addEventListener("click", ev => {
+    if (!menu.hidden && !$("themeWrap").contains(ev.target)) closeMenu();
+  });
+  document.addEventListener("keydown", ev => {
+    if (ev.key === "Escape" && !menu.hidden) closeMenu();
+  });
+}
+window.__setTheme = key => applyTheme(key, true);
+window.__theme = () => {
+  let stored = null;
+  try { stored = localStorage.getItem("nl27sd-theme"); } catch (e) {}
+  return {theme:document.documentElement.dataset.theme, stored,
+    radio:(document.querySelector('input[name="theme"]:checked') || {}).value || null,
+    menuChecked:[...document.querySelectorAll(".theme-item")]
+      .filter(b => b.getAttribute("aria-checked") === "true")
+      .map(b => b.dataset.theme)};
+};
 
 /* seeded RNG (test reproducibility) */
 let _seed = TEST && params.get("seed") ? (parseInt(params.get("seed"), 10) >>> 0) : (Date.now() >>> 0);
@@ -4116,12 +4365,66 @@ function clearSeatStatus(pl){
    entryLabel and always show their stack. The stack line keeps
    its height while blank, so the seat card never changes size. */
 const stackNotYetHandedOver = pl => !!(pl.entryLabel && !pl.entryProcedureDone);
+/* One rule for a just-seated player, from the moment they sit
+   down: the seat status always names what happens at the next
+   hand at that table. A newcomer between the next BTN and the
+   next established player (the SB seat) is not dealt in -- that
+   is 「1回休み」 from arrival, never 「次ハンドから」 first and
+   「1回休み」 only once the hand starts. The same seat taken
+   while the previous hand is still running can be CO next hand
+   (between the current BTN and SB), and then 「次ハンドから」 is
+   the correct label. Which one applies is decided by the seat
+   against the next hand's button, so it is derived from
+   computeHandOrder -- the same order the deal itself uses --
+   rather than from the arrival timing. Deriving it at render
+   time also keeps it right when a bust or a move between the
+   arrival and the deal changes who the next BTN is. The player
+   is added to the pool explicitly: while their check-in is
+   queued or running they are not eligibleSeated yet, but they
+   will be by the next hand, and other queued newcomers do not
+   change the established rotation this depends on. */
+function willWaitNextHand(pl, table){
+  table = table || tableById(pl.tableId);
+  if (!pl || !table || !table.started || !pl.firstHandPending) return false;
+  if (!table.seats.includes(pl.id)) return false;
+  const seated = eligibleSeated(table);
+  if (!seated.includes(pl)){
+    seated.push(pl);
+    seated.sort((a, b) => (a.seatNo || 99) - (b.seatNo || 99));
+  }
+  return computeHandOrder(table, seated).waiting.includes(pl);
+}
+function arrivalSeatStatus(pl, table, fallback){
+  return willWaitNextHand(pl, table) ? "1回休み" : fallback;
+}
 function seatStatusText(pl){
   const st = pl.lastAction || "";
+  if (st === "1回休み"){
+    if (pl.buttonWait){
+      const t = tableById(pl.tableId);
+      // the hand they are sitting out is running at the hero's
+      // table: 「1回休み」 is the current state
+      if (t && t.id === S.heroTableId && S.heroHandActive) return st;
+      // between hands the button has passed them (or is about
+      // to): they are dealt in next hand, so the status says
+      // so instead of leaving 「1回休み」 up for a second hand
+      return willWaitNextHand(pl, t) ? st : "次ハンドから";
+    }
+    // set at arrival, but a bust or move since then can put
+    // them back into the next hand: say so, never blank
+    return willWaitNextHand(pl) ? st
+      : pl.firstHandPending ? "次ハンドから" : "";
+  }
+  // arrival labels give way to 「1回休み」 whenever the next
+  // hand will not deal this player in (see willWaitNextHand);
+  // the check-in labels below stay, as they name what the
+  // dealer is doing right now
+  if ((st === "次ハンドから" || st === "着席" ||
+       st === "新規エントリー" || st === "リエントリー") &&
+      willWaitNextHand(pl)) return "1回休み";
   if (st === "新規エントリー" || st === "リエントリー")
     return (pl.entryLabel === st && pl.stack === START_STACK && !pl.inTransit) ? st : "";
   if (st === "手続き待ち") return pl.seatProcedurePending ? st : "";
-  if (st === "1回休み") return pl.buttonWait ? st : "";
   if (st === "レシート確認中…" || st === "初期スタック受取中…")
     return (pl.procedureUntil && pl.entryLabel)
       ? (st === "初期スタック受取中…" ? "スタック受取中…" : st) : "";
@@ -7141,7 +7444,8 @@ function moverArrives(tr){
   p.justSeated = false;
   if (tr.isNewcomer){
     p.pendingSeat = false;
-    if (p.isHero){ S.heroTableId = to.id; p.lastAction = "着席"; }
+    if (p.isHero){ S.heroTableId = to.id;
+      p.lastAction = arrivalSeatStatus(p, to, "着席"); }
     else queueSeatProcedure(p, to); // receipt/stack only between hands
   } else if (stackNotYetHandedOver(p)){
     // Dissolved out of a waiting table before any handover: the
@@ -7151,7 +7455,8 @@ function moverArrives(tr){
     queueSeatProcedure(p, to);
   } else {
     p.entryLabel = ""; // balancing / table-break arrival, not a new entry
-    p.lastAction = (to.id === S.heroTableId && S.heroHandActive) ? "次ハンドから" : "着席";
+    p.lastAction = arrivalSeatStatus(p, to,
+      (to.id === S.heroTableId && S.heroHandActive) ? "次ハンドから" : "着席");
   }
   if (p.isHero && !S.heroHandActive){
     /* The destination table never stopped for the hero: if a
@@ -7169,13 +7474,18 @@ function moverArrives(tr){
     if (handInProgress)
       S.heroJoinWaitUntil = Math.min(to.nextHandAt, vnow() + 300000);
     const stillComing = incomingTo(to.id).length;
-    setPhase(handInProgress
+    const heroWaits = willWaitNextHand(p, to);
+    setPhase(heroWaits
+      ? moveDestLabel(tr.plan, to) + "に着席しました（次のハンドは1回休み）"
+      : handInProgress
       ? moveDestLabel(tr.plan, to) + "に着席しました（進行中のハンド終了後に参加）"
       : stillComing
       ? moveDestLabel(tr.plan, to) + "に着席しました（他のプレイヤーの到着待ち）"
       : moveDestLabel(tr.plan, to) + "に着席しました");
     setWaitMsg(moveDestLabel(tr.plan, to) + "に着席",
-      handInProgress
+      heroWaits
+        ? "BTNとSBの間に入ったため、次のハンドは1回休みです。ボタンが過ぎた次のハンドから参加します…"
+        : handInProgress
         ? "この卓は進行中です。進行中のハンドが終わり次第、次のハンドから参加します…"
         : stillComing ? "他のプレイヤーが到着するまでお待ちください…"
                   : "まもなく次のハンドが配られます…");
@@ -7256,7 +7566,8 @@ function safeMoverArrives(tr){
         p.tableId = to.id;
         p.posLabel = ""; p.posCat = ""; p.inHand = false; p.folded = false;
         if (tr.isNewcomer){ p.pendingSeat = false; queueSeatProcedure(p, to); }
-        else if (!stackNotYetHandedOver(p)) p.lastAction = "着席";
+        else if (!stackNotYetHandedOver(p))
+          p.lastAction = arrivalSeatStatus(p, to, "着席");
       }
       finalizeBalancePlan(tr.plan);
       renderSeats();
@@ -8573,8 +8884,8 @@ function seatProcedureQueuedAt(tableId){
 function queueSeatProcedure(p, dest){
   if (!p.entryLabel || p.entryProcedureDone || p.procedureUntil ||
       p.seatProcedurePending){
-    if (!p.entryLabel) p.lastAction = (dest.id === S.heroTableId && S.heroHandActive)
-      ? "次ハンドから" : "着席";
+    if (!p.entryLabel) p.lastAction = arrivalSeatStatus(p, dest,
+      (dest.id === S.heroTableId && S.heroHandActive) ? "次ハンドから" : "着席");
     return {playerId:p.id, tableId:dest.id, ms:0, receiptMs:0, queued:false};
   }
   p.seatProcedurePending = true;
@@ -8616,8 +8927,8 @@ function startSeatProcedure(p, dest){
   // the message can never appear with nobody checking in.
   if (!p.entryLabel || p.entryProcedureDone || p.procedureUntil){
     p.justSeated = false;
-    if (!p.entryLabel) p.lastAction = (dest.id === S.heroTableId && S.heroHandActive)
-      ? "次ハンドから" : "着席";
+    if (!p.entryLabel) p.lastAction = arrivalSeatStatus(p, dest,
+      (dest.id === S.heroTableId && S.heroHandActive) ? "次ハンドから" : "着席");
     return {playerId:p.id, tableId:dest.id, ms:0, receiptMs:0, endT:Math.round(vnow())};
   }
   if (!dest.started){
@@ -8679,8 +8990,9 @@ function startSeatProcedure(p, dest){
     if (S.ended || p.procedureUntil !== until) return;
     p.procedureUntil = 0; p.procedureStage = ""; p.entryProcedureDone = true;
     p.justSeated = false; // check-in done; the entry label lasts until the next hand
-    p.lastAction = (p.tableId === S.heroTableId && S.heroHandActive)
-      ? "次ハンドから" : (p.entryLabel || "着席");
+    p.lastAction = arrivalSeatStatus(p, dest,
+      (p.tableId === S.heroTableId && S.heroHandActive)
+        ? "次ハンドから" : (p.entryLabel || "着席"));
     entry.endT = Math.round(vnow());
     // the dealer moves straight to the next queued newcomer,
     // one at a time, wherever the table is between hands: a
@@ -8699,7 +9011,9 @@ function startSeatProcedure(p, dest){
       if (heroWaitingTable()) updateHeroWaitingDisplay();
       else {
         setPhase("新しいプレイヤーが着席しました");
-        setWaitMsg("", "次のハンドから配札されます…");
+        setWaitMsg("", willWaitNextHand(p, destNow)
+          ? "BTNとSBの間に入ったため、次のハンドは1回休みです。ボタンが過ぎた次のハンドから配札されます…"
+          : "次のハンドから配札されます…");
       }
     }
     renderSeats();
@@ -10157,10 +10471,10 @@ function renderFtResult(rank){
     '<div class="mc-sub">' + S.struct.name + "／" + S.totalEntries +
     "エントリー<br>ファイナルテーブル</div>" +
     '<div class="mc-mark"><svg viewBox="0 0 48 48" aria-hidden="true">' +
-    '<g fill="none" stroke="#e8cd7d" stroke-width="2.6">' +
+    '<g fill="none" stroke="currentColor" stroke-width="2.6">' +
     '<circle cx="24" cy="13" r="8.5"/><circle cx="13" cy="27" r="8.5"/>' +
     '<circle cx="35" cy="27" r="8.5"/><circle cx="24" cy="35" r="8.5"/></g>' +
-    '<circle cx="24" cy="25" r="2.6" fill="#e8cd7d"/></svg>' +
+    '<circle cx="24" cy="25" r="2.6" fill="currentColor"/></svg>' +
     '<span class="mc-mark-text">NL 2-7 SINGLE DRAW</span></div>' +
     "</div></div>";
   let tower = "";
