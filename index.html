@@ -15,15 +15,6 @@ try{
 </script>
 <link rel="icon" href="data:,">
 <title>大型大会NL2-7SD シャドーイング</title>
-<meta name="description" content="ライブ大型大会のNL 2-7 Single Drawを実時間でシャドーイング。ディーラーの進行、席移動、ブレイクまでライブと同じ時間で進みます。">
-<meta property="og:type" content="website">
-<meta property="og:title" content="大型大会NL2-7SD シャドーイング">
-<meta property="og:description" content="ライブ大型大会のNL 2-7 Single Drawを実時間でシャドーイング。ディーラーの進行、席移動、ブレイクまでライブと同じ時間で進みます。">
-<meta property="og:url" content="https://monta44-coding.github.io/nl2-7sd-shadowing/">
-<meta property="og:image" content="https://monta44-coding.github.io/nl2-7sd-shadowing/og.png">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="theme-color" content="#24503a">
 <style>
   /* Colour themes: the felt and the whole tone around it change
      together (start screen / clock bar / seat cards / panels /
@@ -262,7 +253,7 @@ try{
   .theme-select .fs-label{grid-column:1/-1;font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.08em}
   .theme-select .fs-label small{font-weight:600;letter-spacing:0;margin-left:6px}
   .theme-card{display:block;background:var(--panel);border:1.5px solid var(--line);border-radius:12px;
-    padding:7px 2px 6px;text-align:center;cursor:pointer;box-shadow:var(--shadow)}
+    padding:8px 2px 7px;text-align:center;cursor:pointer;box-shadow:var(--shadow)}
   .theme-card:has(input:checked){border-color:var(--gold);outline:2px solid var(--gold2);outline-offset:-4px;background:var(--panel2)}
   .theme-card:has(input:focus-visible){outline:2px solid var(--gold);outline-offset:2px}
   .theme-card input{position:absolute;opacity:0;width:1px;height:1px}
@@ -275,7 +266,6 @@ try{
   .theme-swatch i.c5000{background:#e3b505;border-color:rgba(60,45,0,.8)}
   .theme-swatch i.c25000{background:#c1272d}
   .theme-card .th-name{display:block;font-weight:800;font-size:12px;line-height:1.25;white-space:nowrap}
-  .theme-card .th-sub{display:block;font-size:9px;color:var(--muted);font-weight:700;line-height:1.3;white-space:nowrap}
   @media (max-width:620px){.theme-select{margin-top:8px}.theme-swatch{width:40px}}
   /* in-game theme switch: a small pill mirroring the DBG pill in
      the opposite corner, clear of every fixed seat slot; the menu
@@ -289,7 +279,7 @@ try{
     box-shadow:inset 0 0 0 1.2px rgba(224,192,106,.8)}
   #themeBtn[aria-expanded="true"]{background:var(--veilstrong);opacity:1;
     border-color:rgba(224,192,106,.6)}
-  #themeMenu{position:absolute;right:0;top:27px;width:178px;
+  #themeMenu{position:absolute;right:0;top:27px;width:156px;
     background:var(--veilmenu);border:1px solid rgba(201,164,74,.55);
     border-radius:12px;padding:5px;box-shadow:0 10px 26px rgba(0,0,0,.5)}
   #themeMenu[hidden]{display:none}
@@ -298,7 +288,6 @@ try{
     text-align:left;padding:6px 8px;border-radius:8px;white-space:nowrap}
   .theme-item:active{background:rgba(244,241,232,.12)}
   .theme-item .theme-swatch{width:34px;height:20px;margin:0;flex:none}
-  .theme-item .th-sub{font-size:9.5px;color:var(--deepmuted);font-weight:700}
   .theme-item .state{margin-left:auto;font-size:11px;color:var(--deepgold);font-weight:800}
 
   /* ---------- tournament clock bar (always on top) ---------- */
@@ -922,6 +911,16 @@ try{
   }
   [hidden]{display:none !important}
 </style>
+
+<meta name="description" content="ライブ大型大会のNL 2-7 Single Drawを実時間でシャドーイング。ディーラーの進行、席移動、ブレイクまでライブと同じ時間で進みます。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="大型大会NL2-7SD シャドーイング">
+<meta property="og:description" content="ライブ大型大会のNL 2-7 Single Drawを実時間でシャドーイング。ディーラーの進行、席移動、ブレイクまでライブと同じ時間で進みます。">
+<meta property="og:url" content="https://monta44-coding.github.io/nl2-7sd-shadowing/">
+<meta property="og:image" content="https://monta44-coding.github.io/nl2-7sd-shadowing/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#24503a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 </head>
 <body>
 
@@ -991,11 +990,11 @@ try{
 
     <div class="theme-select" role="radiogroup" aria-label="カラーテーマ">
       <div class="fs-label">カラーテーマ（ラシャの色）<small>チップの色は共通・選択はこの端末に保持</small></div>
-      <label class="theme-card"><input type="radio" name="theme" value="green" checked><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">グリーン</span><span class="th-sub">定番</span></label>
-      <label class="theme-card"><input type="radio" name="theme" value="blue"><span class="theme-swatch" style="--sw:#2d4f6f" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">ブルー</span><span class="th-sub">JOPT参考</span></label>
-      <label class="theme-card"><input type="radio" name="theme" value="sakura"><span class="theme-swatch" style="--sw:#8a4a61" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">桜色</span><span class="th-sub">戦国参考</span></label>
-      <label class="theme-card"><input type="radio" name="theme" value="red"><span class="theme-swatch" style="--sw:#7a2a2e" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">赤</span><span class="th-sub">NIPPON参考</span></label>
-      <label class="theme-card"><input type="radio" name="theme" value="black"><span class="theme-swatch" style="--sw:#3a3a40" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">ブラック</span><span class="th-sub">マスターズ参考</span></label>
+      <label class="theme-card"><input type="radio" name="theme" value="green" checked><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">グリーン</span></label>
+      <label class="theme-card"><input type="radio" name="theme" value="blue"><span class="theme-swatch" style="--sw:#2d4f6f" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">ブルー</span></label>
+      <label class="theme-card"><input type="radio" name="theme" value="sakura"><span class="theme-swatch" style="--sw:#8a4a61" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">桜色</span></label>
+      <label class="theme-card"><input type="radio" name="theme" value="red"><span class="theme-swatch" style="--sw:#7a2a2e" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">赤</span></label>
+      <label class="theme-card"><input type="radio" name="theme" value="black"><span class="theme-swatch" style="--sw:#3a3a40" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">ブラック</span></label>
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
@@ -1067,11 +1066,11 @@ try{
         <button id="themeBtn" type="button" aria-haspopup="true" aria-expanded="false"
           aria-label="カラーテーマ切り替え" title="カラーテーマ"><span class="th-dot" aria-hidden="true"></span>色</button>
         <div id="themeMenu" hidden role="menu" aria-label="カラーテーマ">
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="true" data-theme="green"><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>グリーン <span class="th-sub">定番</span></span><span class="state">✓</span></button>
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="blue"><span class="theme-swatch" style="--sw:#2d4f6f" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブルー <span class="th-sub">JOPT参考</span></span><span class="state"></span></button>
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="sakura"><span class="theme-swatch" style="--sw:#8a4a61" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>桜色 <span class="th-sub">戦国参考</span></span><span class="state"></span></button>
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="red"><span class="theme-swatch" style="--sw:#7a2a2e" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>赤 <span class="th-sub">NIPPON参考</span></span><span class="state"></span></button>
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="black"><span class="theme-swatch" style="--sw:#3a3a40" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブラック <span class="th-sub">マスターズ参考</span></span><span class="state"></span></button>
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="true" data-theme="green"><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>グリーン</span><span class="state">✓</span></button>
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="blue"><span class="theme-swatch" style="--sw:#2d4f6f" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブルー</span><span class="state"></span></button>
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="sakura"><span class="theme-swatch" style="--sw:#8a4a61" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>桜色</span><span class="state"></span></button>
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="red"><span class="theme-swatch" style="--sw:#7a2a2e" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>赤</span><span class="state"></span></button>
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="black"><span class="theme-swatch" style="--sw:#3a3a40" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブラック</span><span class="state"></span></button>
         </div>
       </div>
     </div>
