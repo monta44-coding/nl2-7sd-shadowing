@@ -38,8 +38,12 @@ try{
      pink held a shade deeper than its lit surface so the yellow
      and red chips keep their outline (their edge spots and drop
      shadow do the rest) while the black, purple and blue chips
-     stay dark against it, the red felt a dark burgundy against the
-     bright red chip, and the black felt a charcoal lighter than
+     stay dark against it, the red felt a vivid vermilion brighter
+     and more orange than the crimson 25,000 chip, which then reads
+     a shade darker against it with its white edge spots and drop
+     shadow, while the black, purple and blue chips stay dark and
+     the yellow chip keeps its lighter, yellower hue, and the
+     black felt a charcoal lighter than
      the black chip, whose white edge spots and shadow then read
      clearly. The dark-ground pieces (clock bar, hero seat,
      centre veil, seat cards, card backs, money card) take their
@@ -95,21 +99,28 @@ try{
     --money1:#cf5abd; --money2:#b83fa6; --money3:#962f88;
     --moneyband1:#6d1f60; --moneyband2:#521647; --moneysub:#f6d7f0;
   }
+  /* red: vivid vermilion felt with near-black deep tones, the
+     way the bright red cloth sits inside a black rail. The felt
+     stays brighter and more orange than the crimson 25,000 chip
+     so the chip reads darker against it (white edge spots and
+     shadow finish the outline); black / purple / blue chips stay
+     dark against the bright ground and the yellow chip keeps a
+     lighter, yellower hue with its dark edge spots. */
   :root[data-theme="red"]{
-    --bg:#e9ded8; --panel:#f7f1ea; --panel2:#eee2d8; --ink:#33201d; --muted:#756058;
-    --felt:#7a2a2e; --felt2:#5d1f23; --feltlight:#8f3a3e; --line:#cfb8ac;
-    --gold:#a87f2d; --gold2:#c9a44a; --accent:#5d1f23; --accentink:#f7ece6;
-    --shadow:0 10px 28px rgba(61,26,28,.22);
-    --deep1:#3d1a1c; --deep2:#2a1113; --heroseat1:#4a2224; --heroseat2:#331719;
-    --deepink:#f7ece6; --deepmuted:#cdb0a6;
-    --veil:rgba(36,12,14,.52); --veilsoft:rgba(36,12,14,.34);
-    --veilstrong:rgba(36,12,14,.95); --veilmenu:rgba(46,18,20,.96);
-    --emptybg:rgba(61,26,28,.45);
-    --seatbg:rgba(247,241,234,.97); --seatink:#33201d; --seatmuted:#756058;
-    --seatact:#573b36;
+    --bg:#f0e2da; --panel:#faf3ec; --panel2:#f3e4d8; --ink:#381a14; --muted:#7d5a4e;
+    --felt:#e8381f; --felt2:#c92b16; --feltlight:#f44c2e; --line:#dcbda9;
+    --gold:#a87f2d; --gold2:#c9a44a; --accent:#c22a16; --accentink:#fdf0e9;
+    --shadow:0 10px 28px rgba(122,32,16,.26);
+    --deep1:#331511; --deep2:#21100d; --heroseat1:#40201a; --heroseat2:#2b1611;
+    --deepink:#fdf0e9; --deepmuted:#dcb3a4;
+    --veil:rgba(43,14,9,.54); --veilsoft:rgba(43,14,9,.36);
+    --veilstrong:rgba(43,14,9,.95); --veilmenu:rgba(54,20,13,.96);
+    --emptybg:rgba(43,14,9,.5);
+    --seatbg:rgba(250,243,236,.97); --seatink:#381a14; --seatmuted:#7d5a4e;
+    --seatact:#63382c;
     --back1:#26262a; --back2:#34343a;
-    --money1:#8f3a3e; --money2:#73292d; --money3:#571f23;
-    --moneyband1:#4a1a1e; --moneyband2:#381316; --moneysub:#e8c9c2;
+    --money1:#e8381f; --money2:#cf2f18; --money3:#b02512;
+    --moneyband1:#70190c; --moneyband2:#571208; --moneysub:#ffd9cd;
   }
   /* black: deep charcoal felt with gold as the accent colour
      throughout (clock labels, hero seat trim, seat positions,
@@ -155,8 +166,8 @@ try{
       --accent:#c9a44a; --accentink:#3d1a36; --warn:#e0b45a;
     }
     :root[data-theme="red"]{
-      --bg:#171010; --panel:#241819; --panel2:#2e2021; --ink:#f0e4de; --muted:#bfa79e;
-      --felt:#5d1f23; --felt2:#47181c; --feltlight:#733034; --line:#4a3335;
+      --bg:#1a100d; --panel:#281814; --panel2:#33201a; --ink:#f6e8df; --muted:#c9a696;
+      --felt:#d1301a; --felt2:#b02512; --feltlight:#e03e22; --line:#57352a;
       --gold:#c9a44a; --gold2:#e0c06a; --red:#e07a6a; --card:#f9f2ec;
       --accent:#c9a44a; --accentink:#33201d; --warn:#e0b45a;
     }
@@ -1004,12 +1015,12 @@ try{
       <label class="theme-card"><input type="radio" name="theme" value="green" checked><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">グリーン</span></label>
       <label class="theme-card"><input type="radio" name="theme" value="blue"><span class="theme-swatch" style="--sw:#06469b" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">ブルー</span></label>
       <label class="theme-card"><input type="radio" name="theme" value="sakura"><span class="theme-swatch" style="--sw:#cf5abd" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">桜色</span></label>
-      <label class="theme-card"><input type="radio" name="theme" value="red"><span class="theme-swatch" style="--sw:#7a2a2e" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">赤</span></label>
+      <label class="theme-card"><input type="radio" name="theme" value="red"><span class="theme-swatch" style="--sw:#e8381f" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">赤</span></label>
       <label class="theme-card"><input type="radio" name="theme" value="black"><span class="theme-swatch" style="--sw:#3a3a44" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">ブラック</span></label>
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-28-black-gold-accent</p>
+    <p class="build-tag">build 2026-12-28-red-vermilion</p>
 
   </section>
 
@@ -1080,7 +1091,7 @@ try{
           <button type="button" class="theme-item" role="menuitemradio" aria-checked="true" data-theme="green"><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>グリーン</span><span class="state">✓</span></button>
           <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="blue"><span class="theme-swatch" style="--sw:#06469b" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブルー</span><span class="state"></span></button>
           <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="sakura"><span class="theme-swatch" style="--sw:#cf5abd" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>桜色</span><span class="state"></span></button>
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="red"><span class="theme-swatch" style="--sw:#7a2a2e" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>赤</span><span class="state"></span></button>
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="red"><span class="theme-swatch" style="--sw:#e8381f" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>赤</span><span class="state"></span></button>
           <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="black"><span class="theme-swatch" style="--sw:#3a3a44" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブラック</span><span class="state"></span></button>
         </div>
       </div>
@@ -1138,7 +1149,7 @@ const SPEED = TEST ? Math.min(600, Math.max(1, parseFloat(params.get("speed") ||
    restored it before first paint; this syncs the controls. */
 const THEME_KEYS = ["green", "blue", "sakura", "red", "black"];
 const THEME_CHROME = {green:"#101a13", blue:"#061f47", sakura:"#3d1233",
-  red:"#2a1113", black:"#141417"};
+  red:"#21100d", black:"#141417"};
 function applyTheme(key, save){
   if (!THEME_KEYS.includes(key)) key = "green";
   document.documentElement.dataset.theme = key;
