@@ -1026,7 +1026,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-28-default-blue</p>
+    <p class="build-tag">build 2026-12-29-dealer-pitch-pace</p>
 
   </section>
 
@@ -1215,6 +1215,26 @@ const rf = (a, b) => a + rnd() * (b - a);
 const pick = arr => arr[Math.floor(rnd() * arr.length)];
 function shuffleArr(a){ for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/* Pitching pace is a per-dealer trait, held on the table for the
+   dealer's stint there and re-rolled when the dealer changes
+   (heroDealerChange / processDealerChanges / doBreak). The
+   established pace (factor 1) is the fastest any dealer pitches:
+   some dealers match it, the rest pitch a little slower, up to
+   about 30% longer between cards. It scales the interval between
+   pitched cards -- the initial deal and the draw delivery -- and
+   nothing else: shuffling, cuts and every other dealer action
+   keep their own pace. */
+function rollDealerPitchFactor(){
+  const r = rnd();
+  if (r < 0.4) return 1;              // fastest dealers: current pace
+  if (r < 0.8) return rf(1.10, 1.18); // a little slower
+  return rf(1.20, 1.30);              // the slowest, still only a little
+}
+function dealerPitchFactor(table){
+  if (!table) return 1;
+  if (!table.pitchFactor) table.pitchFactor = rollDealerPitchFactor();
+  return table.pitchFactor;
+}
 const fmt = n => Math.round(n).toLocaleString("ja-JP");
 
 /* virtual clock: SPEED=1 is real time. curSpeed only ever rises
@@ -7795,6 +7815,7 @@ async function runDrawPhase(order){
   const drawStartLabel = order[startIndex] && order[startIndex].posLabel === "BB" ? "BB" : "SB";
   const drawOrder = order.map((_, i) => order[(startIndex + i) % order.length])
     .filter(p => !p.folded);
+  const pitchFactor = dealerPitchFactor(tableById(S.heroTableId)); // same dealer, same pace
   const declarations = [];
   // declarations: discard/pat selection only — no fold pre-selection
   // exists in this phase, and cards are tappable from the first
@@ -8011,7 +8032,7 @@ async function runDrawPhase(order){
         const slotIdx = decl.discards[j], card = replacements[j];
         const push = flyCards(deckPoint(), towardCenter(seatPoint(p), 0.3), 1, 200);
         const pull = flyCards(towardCenter(seatPoint(p), 0.3), muckPoint(), 1, 460);
-        await sleep(rf(190, 270));
+        await sleep(rf(190, 270) * pitchFactor);
         await Promise.all([push, pull]);
         if (S.ended) return null;
         pullToMuck([decl.discardCards[j]]);
@@ -8028,7 +8049,7 @@ async function runDrawPhase(order){
       // push-and-pull: the packet goes out, the discards come back
       const push = flyCards(deckPoint(), towardCenter(seatPoint(p), 0.3), count, 240);
       const pull = flyCards(towardCenter(seatPoint(p), 0.3), muckPoint(), count, 500);
-      await sleep(rf(230, 330));
+      await sleep(rf(230, 330) * pitchFactor);
       await Promise.all([push, pull]);
       if (S.ended) return null;
       pullToMuck(decl.discardCards);
@@ -8571,11 +8592,12 @@ async function playHeroHand(){
   setWaitMsg(S.heroAway ? "離席中" : "",
     S.heroAway ? "離席中です。手札は自動でフォールドします" : "ディーラーが配っています…");
   const dealOrder = order.map((_, i) => order[(i + 1) % order.length]); // left of button first
+  const pitchFactor = dealerPitchFactor(table); // this dealer's pace, fastest = current
   for (let round = 0; round < 5; round++){
     for (const p of dealOrder){
       const card = S.cardState.stub.pop();
       const flight = flyCards(deckPoint(), towardCenter(seatPoint(p), 0.3), 1, 180);
-      await sleep(rf(180, 270)); // pitching pace; other dealer actions stay fast
+      await sleep(rf(180, 270) * pitchFactor); // pitching pace; other dealer actions stay fast
       await flight;
       p.cards.push(card);
       p.visHeld = p.cards.length;
@@ -9535,7 +9557,10 @@ async function heroDealerChange(greetOnly){
   }
   await greet("ディーラー交代します。よろしくお願いします。",
     greetOnly ? rf(2500, 3500) : rf(3500, 4500));
-  if (table) table.nextDealerAt = vnow() + rf(60, 90) * 60000;
+  if (table){
+    table.nextDealerAt = vnow() + rf(60, 90) * 60000;
+    table.pitchFactor = rollDealerPitchFactor(); // the incoming dealer's own pace
+  }
   setPhase("ディーラー交代が完了しました");
   setWaitMsg("", "次のハンドまでお待ちください…");
   renderSeats();
@@ -9561,6 +9586,7 @@ function processDealerChanges(){
     }
     S.stats.dealerChanges++;
     S.dealerLog.push({tMin:+(now/60000).toFixed(1), table:t.id, msg:"(他卓ディーラー交代)"});
+    t.pitchFactor = rollDealerPitchFactor(); // incoming dealer, own pace
     if (S.onBreak){
       t.nextDealerAt = now + rf(60, 90) * 60000;
     } else {
@@ -10082,9 +10108,10 @@ async function doBreak(){
       S.stats.dealerChanges++;
       S.dealerLog.push({tMin:+(vnow()/60000).toFixed(1), table:t.id, msg:"(ブレイク中に交代)"});
       if (t.id === S.heroTableId){
-        S.heroDealerGreetPending = true;
+        S.heroDealerGreetPending = true; // pace re-rolled at the greeting
         t.nextDealerAt = S.breakEndAt + rf(60, 90) * 60000;
       } else {
+        t.pitchFactor = rollDealerPitchFactor();
         t.nextDealerAt = vnow() + rf(60, 90) * 60000;
       }
     }
@@ -10934,6 +10961,7 @@ if (TEST){
     pendingSeats:S.players.filter(p=>p.pendingSeat).length,
     dealerLog:S.dealerLog.slice(),
     dealerNextInMin:S.tables.map(t=>t.nextDealerAt?+((t.nextDealerAt-vnow())/60000).toFixed(1):null),
+    dealerPitchFactors:S.tables.map(t=>t.pitchFactor?+t.pitchFactor.toFixed(3):null),
     heroHandActive:S.heroHandActive,
     heroAway:S.heroAway, heroAwayHand:S.heroAwayHand,
     heroClock:S.heroClock ? {
