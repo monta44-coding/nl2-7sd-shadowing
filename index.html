@@ -16,36 +16,28 @@ try{
 </script>
 <link rel="icon" href="data:,">
 <title>大型大会NL2-7SD シャドーイング</title>
-<meta name="description" content="ライブ大型大会のNL 2-7 Single Drawを実時間でシャドーイング。ディーラーの進行、席移動、ブレイクまでライブと同じ時間で進みます。">
-<meta property="og:type" content="website">
-<meta property="og:title" content="大型大会NL2-7SD シャドーイング">
-<meta property="og:description" content="ライブ大型大会のNL 2-7 Single Drawを実時間でシャドーイング。ディーラーの進行、席移動、ブレイクまでライブと同じ時間で進みます。">
-<meta property="og:url" content="https://monta44-coding.github.io/nl2-7sd-shadowing/">
-<meta property="og:image" content="https://monta44-coding.github.io/nl2-7sd-shadowing/og.png">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#24503a">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
   /* Colour themes: the felt and the whole tone around it change
      together (start screen / clock bar / seat cards / panels /
      in-the-money card), while the chips keep their live colours
-     in every theme -- black 100, purple 500, blue 1,000, yellow
-     5,000, red 25,000. Each felt is therefore kept deep and
-     muted enough that no chip sinks into it: the blue felt is a
-     vivid royal blue deeper and more saturated than the paler
-     steel-blue 1,000 chip, whose white edge spots then read
-     clearly against it, the sakura felt a vivid magenta-leaning
-     pink held a shade deeper than its lit surface so the yellow
-     and red chips keep their outline (their edge spots and drop
-     shadow do the rest) while the black, purple and blue chips
-     stay dark against it, the red felt a vivid vermilion brighter
-     and more orange than the crimson 25,000 chip, which then reads
-     a shade darker against it with its white edge spots and drop
-     shadow, while the black, purple and blue chips stay dark and
-     the yellow chip keeps its lighter, yellower hue, and the
-     black felt a charcoal lighter than
-     the black chip, whose white edge spots and shadow then read
-     clearly. The dark-ground pieces (clock bar, hero seat,
+     in every theme -- dark grey 100, pink 500, light-blue 1,000,
+     orange-leaning yellow 5,000, red 25,000. Each felt is
+     therefore kept deep and saturated enough that no chip sinks
+     into it: the blue felt is a vivid royal blue far deeper than
+     the light-blue 1,000 chip, which then reads clearly against
+     it with its dark edge spots, the sakura felt a vivid
+     magenta-leaning pink held deeper and more saturated than the
+     pale pink 500 chip so the two pinks separate by lightness
+     (the 500's dark edge spots and drop shadow finish the
+     outline, as they do for the yellow chip), the red felt a
+     vivid vermilion brighter and more orange than the crimson
+     25,000 chip, which then reads a shade darker against it with
+     its white edge spots and drop shadow, while the yellow chip
+     keeps its lighter, yellower hue, and the black felt a
+     charcoal lighter than the dark-grey 100 chip, whose white
+     edge spots and shadow then read clearly. The light chips
+     (500 / 1,000 / 5,000) all take dark edge spots so their
+     bands stay countable on every felt. The dark-ground pieces (clock bar, hero seat,
      centre veil, seat cards, card backs, money card) take their
      colours from the --deep* / --veil* / --seat* / --back* /
      --money* variables so a theme is one palette block. */
@@ -103,9 +95,10 @@ try{
      way the bright red cloth sits inside a black rail. The felt
      stays brighter and more orange than the crimson 25,000 chip
      so the chip reads darker against it (white edge spots and
-     shadow finish the outline); black / purple / blue chips stay
-     dark against the bright ground and the yellow chip keeps a
-     lighter, yellower hue with its dark edge spots. */
+     shadow finish the outline); the dark-grey 100 stays dark
+     against the bright ground, the pink / light-blue chips read
+     by hue, and the yellow chip keeps a lighter, yellower hue
+     with its dark edge spots. */
   :root[data-theme="red"]{
     --bg:#f0e2da; --panel:#faf3ec; --panel2:#f3e4d8; --ink:#381a14; --muted:#7d5a4e;
     --felt:#e8381f; --felt2:#c92b16; --feltlight:#f44c2e; --line:#dcbda9;
@@ -127,8 +120,8 @@ try{
      money card), the way the gold lettering sits on the black
      cloth. The felt stays a shade lighter than the black 100
      chip so its white edge spots and shadow keep it readable;
-     purple / blue keep their hue against the neutral ground
-     and the yellow / red chips stand well clear of it. */
+     the pink / light-blue / yellow / red chips all stand well
+     clear of the neutral ground. */
   :root[data-theme="black"]{
     --bg:#dedbd6; --panel:#f4f2ee; --panel2:#e9e4d8; --ink:#222222; --muted:#5f5c57;
     --felt:#3a3a44; --felt2:#2a2a31; --feltlight:#4b4b56; --line:#c9bfa8;
@@ -277,8 +270,8 @@ try{
   .field-card .fs-range{font-weight:800;font-size:16px}
   .field-card .fs-sub{display:block;font-size:11px;color:var(--muted);margin-top:2px}
   .start-warn{text-align:center;color:var(--warn);font-size:13.5px;line-height:1.7;margin:6px 0 0}
-  /* colour theme select: five felt swatches, each with the black /
-     yellow / red chips on it so the chip contrast can be judged
+  /* colour theme select: five felt swatches, each with all five
+     chips on it so the chip contrast can be judged
      before choosing. A normal setting, also switchable in game
      from the small 「色」pill in the table's top-right corner. */
   .theme-select{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:10px 0 2px}
@@ -289,13 +282,15 @@ try{
   .theme-card:has(input:checked){border-color:var(--gold);outline:2px solid var(--gold2);outline-offset:-4px;background:var(--panel2)}
   .theme-card:has(input:focus-visible){outline:2px solid var(--gold);outline-offset:2px}
   .theme-card input{position:absolute;opacity:0;width:1px;height:1px}
-  .theme-swatch{display:flex;align-items:center;justify-content:center;gap:2.5px;
+  .theme-swatch{display:flex;align-items:center;justify-content:center;gap:1.5px;
     width:44px;height:26px;margin:0 auto 4px;border-radius:7px;background:var(--sw);
     box-shadow:inset 0 0 0 1.5px rgba(224,192,106,.55),inset 0 0 10px rgba(0,0,0,.35)}
-  .theme-swatch i{width:9px;height:6px;border-radius:50%;flex:none;
+  .theme-swatch i{width:6.5px;height:5px;border-radius:50%;flex:none;
     border:1.2px dashed rgba(255,255,255,.95);box-shadow:0 1px 1px rgba(0,0,0,.5)}
-  .theme-swatch i.c100{background:#171717}
-  .theme-swatch i.c5000{background:#e3b505;border-color:rgba(60,45,0,.8)}
+  .theme-swatch i.c100{background:#23252b}
+  .theme-swatch i.c500{background:#f79ac6;border-color:rgba(90,20,60,.75)}
+  .theme-swatch i.c1000{background:#4ca5e9;border-color:rgba(8,45,90,.8)}
+  .theme-swatch i.c5000{background:#f2b705;border-color:rgba(60,45,0,.8)}
   .theme-swatch i.c25000{background:#c1272d}
   .theme-card .th-name{display:block;font-weight:800;font-size:12px;line-height:1.25;white-space:nowrap}
   @media (max-width:620px){.theme-select{margin-top:8px}.theme-swatch{width:40px}}
@@ -319,7 +314,8 @@ try{
     background:none;border:none;color:var(--deepink);font-size:12.5px;font-weight:700;
     text-align:left;padding:6px 8px;border-radius:8px;white-space:nowrap}
   .theme-item:active{background:rgba(244,241,232,.12)}
-  .theme-item .theme-swatch{width:34px;height:20px;margin:0;flex:none}
+  .theme-item .theme-swatch{width:34px;height:20px;margin:0;flex:none;gap:1px}
+  .theme-item .theme-swatch i{width:5.5px;height:4.5px}
   .theme-item .state{margin-left:auto;font-size:11px;color:var(--deepgold);font-weight:800}
 
   /* ---------- tournament clock bar (always on top) ---------- */
@@ -461,16 +457,17 @@ try{
     inset:calc(var(--chip-w)*.05) calc(var(--chip-w)*.12);border-radius:50%;
     background-color:inherit;box-shadow:inset 0 0 0 1.5px rgba(0,0,0,.22)}
   .chipcol .chip + .chip{margin-top:calc(var(--chip-w)*var(--chip-lift,-.233))}
-  /* JOPT colours: 100 black / 500 purple / 1,000 blue / 5,000 yellow /
-     25,000 red. The red chip is not in play from the start: it enters
+  /* Live colours: 100 dark grey / 500 pink / 1,000 light blue /
+     5,000 orange-leaning yellow / 25,000 red. The red chip is not
+     in play from the start: it enters
      only through the announced big-chip colour-up once the blinds
      have advanced and stacks hold too many yellow chips (see
      bigChipIntroductionDue). There is no green 10,000 chip. Light
      chips take dark edge spots so their bands stay countable too. */
-  .chip.d100{background-color:#171717}
-  .chip.d500{background-color:#6d3fa0}
-  .chip.d1000{background-color:#2456a6}
-  .chip.d5000{background-color:#e3b505;--spot:rgba(60,45,0,.80)}
+  .chip.d100{background-color:#23252b}
+  .chip.d500{background-color:#f79ac6;--spot:rgba(90,20,60,.75)}
+  .chip.d1000{background-color:#4ca5e9;--spot:rgba(8,45,90,.80)}
+  .chip.d5000{background-color:#f2b705;--spot:rgba(60,45,0,.80)}
   .chip.d25000{background-color:#c1272d}
   .deck-graphic{display:flex;align-items:flex-end;gap:5px;height:30px}
   .deck-graphic .back{width:20px;height:29px}
@@ -943,6 +940,22 @@ try{
   }
   [hidden]{display:none !important}
 </style>
+<meta name="description" content="ライブ大型大会のNL 2-7 Single Drawを実時間でシャドーイング。ディーラーの進行、席移動、ブレイクまでライブと同じ時間で進みます。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="大型大会NL2-7SD シャドーイング">
+<meta property="og:description" content="ライブ大型大会のNL 2-7 Single Drawを実時間でシャドーイング。ディーラーの進行、席移動、ブレイクまでライブと同じ時間で進みます。">
+<meta property="og:url" content="https://monta44-coding.github.io/nl2-7sd-shadowing/">
+<meta property="og:image" content="https://monta44-coding.github.io/nl2-7sd-shadowing/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#24503a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+  entryTimes:[], imbalanceSince:0, balanceLog:[], transits:[], balanceTrace:[], moveSeq:0, dbgLog:[],
+  entrySchedule:[], entryPlan:null, heroHandActive:false, heroJoinWaitUntil:0, dealerLog:[], heroDealerGreetPending:false,
+  chipLabelLog:[],
+    dbgLog:(S.dbgLog || []).slice(-60),
+    balanceLog:S.balanceLog.slice(),
+    dealerLog:S.dealerLog.slice(),
+      log:S.dealerLog.slice(-3).map(e => e.msg)};
 </head>
 <body>
 
@@ -1012,15 +1025,15 @@ try{
 
     <div class="theme-select" role="radiogroup" aria-label="カラーテーマ">
       <div class="fs-label">カラーテーマ（ラシャの色）<small>チップの色は共通・選択はこの端末に保持</small></div>
-      <label class="theme-card"><input type="radio" name="theme" value="green" checked><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">グリーン</span></label>
-      <label class="theme-card"><input type="radio" name="theme" value="blue"><span class="theme-swatch" style="--sw:#06469b" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">ブルー</span></label>
-      <label class="theme-card"><input type="radio" name="theme" value="sakura"><span class="theme-swatch" style="--sw:#cf5abd" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">桜色</span></label>
-      <label class="theme-card"><input type="radio" name="theme" value="red"><span class="theme-swatch" style="--sw:#e8381f" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">赤</span></label>
-      <label class="theme-card"><input type="radio" name="theme" value="black"><span class="theme-swatch" style="--sw:#3a3a44" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">ブラック</span></label>
+      <label class="theme-card"><input type="radio" name="theme" value="green" checked><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">グリーン</span></label>
+      <label class="theme-card"><input type="radio" name="theme" value="blue"><span class="theme-swatch" style="--sw:#06469b" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">ブルー</span></label>
+      <label class="theme-card"><input type="radio" name="theme" value="sakura"><span class="theme-swatch" style="--sw:#cf5abd" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">桜色</span></label>
+      <label class="theme-card"><input type="radio" name="theme" value="red"><span class="theme-swatch" style="--sw:#e8381f" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">赤</span></label>
+      <label class="theme-card"><input type="radio" name="theme" value="black"><span class="theme-swatch" style="--sw:#3a3a44" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">ブラック</span></label>
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-28-red-vermilion</p>
+    <p class="build-tag">build 2026-12-28-chip-colors</p>
 
   </section>
 
@@ -1088,11 +1101,11 @@ try{
         <button id="themeBtn" type="button" aria-haspopup="true" aria-expanded="false"
           aria-label="カラーテーマ切り替え" title="カラーテーマ"><span class="th-dot" aria-hidden="true"></span>色</button>
         <div id="themeMenu" hidden role="menu" aria-label="カラーテーマ">
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="true" data-theme="green"><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>グリーン</span><span class="state">✓</span></button>
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="blue"><span class="theme-swatch" style="--sw:#06469b" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブルー</span><span class="state"></span></button>
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="sakura"><span class="theme-swatch" style="--sw:#cf5abd" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>桜色</span><span class="state"></span></button>
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="red"><span class="theme-swatch" style="--sw:#e8381f" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>赤</span><span class="state"></span></button>
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="black"><span class="theme-swatch" style="--sw:#3a3a44" aria-hidden="true"><i class="c100"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブラック</span><span class="state"></span></button>
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="true" data-theme="green"><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>グリーン</span><span class="state">✓</span></button>
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="blue"><span class="theme-swatch" style="--sw:#06469b" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブルー</span><span class="state"></span></button>
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="sakura"><span class="theme-swatch" style="--sw:#cf5abd" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>桜色</span><span class="state"></span></button>
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="red"><span class="theme-swatch" style="--sw:#e8381f" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>赤</span><span class="state"></span></button>
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="black"><span class="theme-swatch" style="--sw:#3a3a44" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブラック</span><span class="state"></span></button>
         </div>
       </div>
     </div>
@@ -1671,7 +1684,7 @@ window.addEventListener("resize", () => { fitPhaseMsg(); fitWaitBox();
 /* ---------- physical chip piles ----------
    Every stack, front bet, centre pot and in-flight pile is a real
    denomination breakdown: {100:10, 500:4, 1000:7, 5000:4} at the
-   start (black / purple / blue / yellow), the same on re-entry.
+   start (dark grey / pink / light blue / yellow), the same on re-entry.
    Payments are taken from the player's actual chips; if the exact
    amount cannot be made, a larger chip is pushed forward and the
    dealer returns change, after which the front pile is the exact
@@ -1931,7 +1944,7 @@ function payFromStack(pl, amount, opts){
    When the player already has chips in front of the seat (a blind,
    an earlier call, their own bet facing a raise), those chips are
    pulled back first and the new total goes out as one clean pile,
-   exactly as live: SB 100 raising to 500 pulls the black chip back
+   exactly as live: SB 100 raising to 500 pulls the dark-grey chip back
    and puts a single 500 chip out -- never the 100 left sitting
    beside an extra 500 chip with change owed on top. The combined
    stack + front chips are what the total is made from, so an
@@ -13157,7 +13170,7 @@ if (TEST){
       // reported screenshot: centre pot 2,400 built from three
       // 600 calls (500+100 each), the BB's 200+300 ante and the
       // SB's 100 — physically 500x3 + 100x9, which must read as
-      // exactly that (black stacks of 5 and 4 beside 3 purple)
+      // exactly that (dark-grey stacks of 5 and 4 beside 3 pink)
       window.__setupTables([6, 5]);
       const labs = ["SB","BB","UTG","HJ","CO","BTN"];
       const stacks = [29100, 29500, 29400, 29400, 29400, 30800];
