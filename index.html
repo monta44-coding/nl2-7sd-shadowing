@@ -1,13 +1,14 @@
 <!doctype html>
-<html lang="ja">
+<html lang="ja" data-theme="blue">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#101a13">
+<meta name="theme-color" content="#061f47">
 <script>
 /* restore the colour theme before first paint (the choice is a
-   display preference kept on this device; see applyTheme) */
+   display preference kept on this device; see applyTheme).
+   Blue is the default when no choice is stored yet. */
 try{
   var _t = localStorage.getItem("nl27sd-theme");
   if (["green","blue","sakura","red","black"].includes(_t))
@@ -947,7 +948,6 @@ try{
 <meta property="og:url" content="https://monta44-coding.github.io/nl2-7sd-shadowing/">
 <meta property="og:image" content="https://monta44-coding.github.io/nl2-7sd-shadowing/og.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#24503a">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 </head>
 <body>
@@ -1018,15 +1018,15 @@ try{
 
     <div class="theme-select" role="radiogroup" aria-label="カラーテーマ">
       <div class="fs-label">カラーテーマ（ラシャの色）<small>チップの色は共通・選択はこの端末に保持</small></div>
-      <label class="theme-card"><input type="radio" name="theme" value="green" checked><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">グリーン</span></label>
-      <label class="theme-card"><input type="radio" name="theme" value="blue"><span class="theme-swatch" style="--sw:#06469b" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">ブルー</span></label>
+      <label class="theme-card"><input type="radio" name="theme" value="green"><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">グリーン</span></label>
+      <label class="theme-card"><input type="radio" name="theme" value="blue" checked><span class="theme-swatch" style="--sw:#06469b" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">ブルー</span></label>
       <label class="theme-card"><input type="radio" name="theme" value="sakura"><span class="theme-swatch" style="--sw:#cf5abd" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">桜色</span></label>
       <label class="theme-card"><input type="radio" name="theme" value="red"><span class="theme-swatch" style="--sw:#e8381f" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">赤</span></label>
       <label class="theme-card"><input type="radio" name="theme" value="black"><span class="theme-swatch" style="--sw:#3a3a44" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">ブラック</span></label>
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-28-faster-shuffle-cut</p>
+    <p class="build-tag">build 2026-12-28-default-blue</p>
 
   </section>
 
@@ -1094,8 +1094,8 @@ try{
         <button id="themeBtn" type="button" aria-haspopup="true" aria-expanded="false"
           aria-label="カラーテーマ切り替え" title="カラーテーマ"><span class="th-dot" aria-hidden="true"></span>色</button>
         <div id="themeMenu" hidden role="menu" aria-label="カラーテーマ">
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="true" data-theme="green"><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>グリーン</span><span class="state">✓</span></button>
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="blue"><span class="theme-swatch" style="--sw:#06469b" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブルー</span><span class="state"></span></button>
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="green"><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>グリーン</span><span class="state"></span></button>
+          <button type="button" class="theme-item" role="menuitemradio" aria-checked="true" data-theme="blue"><span class="theme-swatch" style="--sw:#06469b" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブルー</span><span class="state">✓</span></button>
           <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="sakura"><span class="theme-swatch" style="--sw:#cf5abd" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>桜色</span><span class="state"></span></button>
           <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="red"><span class="theme-swatch" style="--sw:#e8381f" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>赤</span><span class="state"></span></button>
           <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="black"><span class="theme-swatch" style="--sw:#3a3a44" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブラック</span><span class="state"></span></button>
@@ -1151,13 +1151,14 @@ const SPEED = TEST ? Math.min(600, Math.max(1, parseFloat(params.get("speed") ||
 /* Colour theme (felt + whole tone; chip colours never change).
    A normal display setting: chosen on the start screen or from
    the 「色」pill during play, kept on this device so the next
-   visit opens in the same theme. The head script has already
-   restored it before first paint; this syncs the controls. */
+   visit opens in the same theme; blue is the default until a
+   choice is stored. The head script has already restored it
+   before first paint; this syncs the controls. */
 const THEME_KEYS = ["green", "blue", "sakura", "red", "black"];
 const THEME_CHROME = {green:"#101a13", blue:"#061f47", sakura:"#3d1233",
   red:"#21100d", black:"#141417"};
 function applyTheme(key, save){
-  if (!THEME_KEYS.includes(key)) key = "green";
+  if (!THEME_KEYS.includes(key)) key = "blue";
   document.documentElement.dataset.theme = key;
   document.querySelectorAll('input[name="theme"]').forEach(r => {
     r.checked = r.value === key; });
@@ -1173,7 +1174,7 @@ function applyTheme(key, save){
   }
   return key;
 }
-applyTheme(document.documentElement.dataset.theme || "green", false);
+applyTheme(document.documentElement.dataset.theme || "blue", false);
 document.querySelectorAll('input[name="theme"]').forEach(r =>
   r.addEventListener("change", () => { if (r.checked) applyTheme(r.value, true); }));
 {
