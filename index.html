@@ -1026,7 +1026,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-28-btn-decision-only</p>
+    <p class="build-tag">build 2026-12-28-faster-shuffle-2</p>
 
   </section>
 
@@ -8008,9 +8008,9 @@ async function runDrawPhase(order){
       // pulls one pushed-forward discard back into the muck
       for (let j = 0; j < count; j++){
         const slotIdx = decl.discards[j], card = replacements[j];
-        const push = flyCards(deckPoint(), towardCenter(seatPoint(p), 0.3), 1, 260);
+        const push = flyCards(deckPoint(), towardCenter(seatPoint(p), 0.3), 1, 200);
         const pull = flyCards(towardCenter(seatPoint(p), 0.3), muckPoint(), 1, 460);
-        await sleep(rf(260, 360));
+        await sleep(rf(190, 270));
         await Promise.all([push, pull]);
         if (S.ended) return null;
         pullToMuck([decl.discardCards[j]]);
@@ -8025,9 +8025,9 @@ async function runDrawPhase(order){
       }
     } else {
       // push-and-pull: the packet goes out, the discards come back
-      const push = flyCards(deckPoint(), towardCenter(seatPoint(p), 0.3), count, 300);
+      const push = flyCards(deckPoint(), towardCenter(seatPoint(p), 0.3), count, 240);
       const pull = flyCards(towardCenter(seatPoint(p), 0.3), muckPoint(), count, 500);
-      await sleep(rf(300, 420));
+      await sleep(rf(230, 330));
       await Promise.all([push, pull]);
       if (S.ended) return null;
       pullToMuck(decl.discardCards);
@@ -8103,10 +8103,10 @@ async function dealerDeckPrep(opts){
    measured frame by frame from a live Japanese poker-room dealer
    (Nakano TRIGGER demonstration video): riffles about 1.2s each,
    the three-part cut about 1.6s in total. The labelled steps
-   below use shuffle 1.1-1.4s, cut 0.45-0.6s each and a box cut
-   of 1.4-2.0s (mean step sum about 7.0s); a brief 0.07-0.13s of
-   squaring / hand transition sits between steps, bringing the
-   mean total to about 7.6s. No chip tidying: shuffling is the whole job,
+   below run the shuffles faster still, at 0.75-0.95s, with cut
+   0.45-0.6s each and a box cut of 1.4-2.0s (mean step sum about
+   5.8s); a brief 0.07-0.13s of squaring / hand transition sits
+   between steps, bringing the mean total to about 6.4s. No chip tidying: shuffling is the whole job,
    and the blinds/ante are posted in parallel while it happens
    (except the tournament's first hand, where the button and
    blinds were already out before the countdown). On the first
@@ -8120,12 +8120,12 @@ async function dealerShuffle(opts){
   // wording says where in the new-table opening they sit.
   const context = (opts && opts.context) || "";
   const steps = [
-    {key:"shuffle-1", label:"シャッフル 1/2", ms:rf(1100, 1400)},
-    {key:"shuffle-2", label:"シャッフル 2/2", ms:rf(1100, 1400)},
+    {key:"shuffle-1", label:"シャッフル 1/2", ms:rf(750, 950)},
+    {key:"shuffle-2", label:"シャッフル 2/2", ms:rf(750, 950)},
     {key:"cut-1", label:"カット 1/3", ms:rf(450, 600)},
     {key:"cut-2", label:"カット 2/3", ms:rf(450, 600)},
     {key:"cut-3", label:"カット 3/3", ms:rf(450, 600)},
-    {key:"shuffle-3", label:"シャッフル", ms:rf(1100, 1400)},
+    {key:"shuffle-3", label:"シャッフル", ms:rf(750, 950)},
     {key:"box-cut", label:"ボックスカット", ms:rf(1400, 2000)}
   ];
   S.shuffleActive = true; S.deckVisible = true; S.dealerCardMode = "shuffle";
@@ -8573,8 +8573,8 @@ async function playHeroHand(){
   for (let round = 0; round < 5; round++){
     for (const p of dealOrder){
       const card = S.cardState.stub.pop();
-      const flight = flyCards(deckPoint(), towardCenter(seatPoint(p), 0.3), 1, 230);
-      await sleep(rf(250, 370)); // pitching only: a touch slower; other dealer actions stay fast
+      const flight = flyCards(deckPoint(), towardCenter(seatPoint(p), 0.3), 1, 180);
+      await sleep(rf(180, 270)); // pitching pace; other dealer actions stay fast
       await flight;
       p.cards.push(card);
       p.visHeld = p.cards.length;
