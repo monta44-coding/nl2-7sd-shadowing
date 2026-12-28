@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#101a13">
 <script>
 /* restore the colour theme before first paint (the choice is a
    display preference kept on this device; see applyTheme) */
@@ -911,7 +912,6 @@ try{
   }
   [hidden]{display:none !important}
 </style>
-
 <meta name="description" content="ライブ大型大会のNL 2-7 Single Drawを実時間でシャドーイング。ディーラーの進行、席移動、ブレイクまでライブと同じ時間で進みます。">
 <meta property="og:type" content="website">
 <meta property="og:title" content="大型大会NL2-7SD シャドーイング">
@@ -954,7 +954,7 @@ try{
         <li>ディーラーのシャッフル・ピッチング、席移動、バランシング、ブレイク、ディーラー交代まで、ライブと同じ時間がかかります。</li>
         <li>自分の番で90秒以上考えると、クロックをかけられることがあります。クロックで自動フォールドしたら離席モードになり、「戻る」で次ハンドから復帰します。</li>
         <li>離席はできますが、ブラインドとアンティは引かれ続けます。チップ放棄でシートアウトもできます。</li>
-        <li>ファイナルテーブルは7名。残り8名はハンドフォーハンド、FT確定後は30分間の写真撮影タイムが入ります。</li>
+        <li>開始は5〜12名で、卓は6名を基本に回します（28名なら6/6/6/5/5）。ファイナルテーブルは7名。残り8名はハンドフォーハンドで、クロックは止まり1ハンド終わるごとにタイマーが2分進みます。FT確定後は30分間の写真撮影タイムが入ります。</li>
       </ul>
     </div>
 
@@ -963,7 +963,7 @@ try{
         <input type="radio" name="struct" value="A" checked>
         <span class="st-name">A：25分ブラインド</span>
         <ul>
-          <li>開始<b>30,000点</b>／7max</li>
+          <li>開始<b>30,000点</b>／6max基本</li>
           <li><b>全レベル25分</b>・アンティBB×1.5</li>
           <li>締切<b>Lv9終了</b>・リエントリー3回</li>
           <li>ブレイク Lv5・Lv10後 各10分</li>
@@ -973,7 +973,7 @@ try{
         <input type="radio" name="struct" value="B">
         <span class="st-name">B：20分ブラインド</span>
         <ul>
-          <li>開始<b>30,000点</b>／7max</li>
+          <li>開始<b>30,000点</b>／6max基本</li>
           <li><b>全レベル20分</b>・アンティBB×1.5</li>
           <li>締切<b>Lv7終了</b>・リエントリー3回</li>
           <li>ブレイク Lv6後 10分</li>
@@ -998,7 +998,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-27-color-themes</p>
+    <p class="build-tag">build 2026-12-28-start-entry-generalized</p>
 
   </section>
 
@@ -1301,8 +1301,8 @@ const STRUCTS = {
        note:"全レベル20分。ブレイクはLv6終了後に10分のみ。レジスト締切はLv7終了時（24:30）。" }
 };
 const START_STACK = 30000, MAX_REENTRY = 3, BREAK_MIN = 10;
-const TABLE_MAX = 7, NEW_TABLE_START = 5; // 7max; a late-reg new table starts when 5 are seated
-const EARLY_TABLE_IDEAL = 6; // early on 6-handed is the ideal; 5 and 7 are the allowed deviation, never 4 or fewer
+const TABLE_MAX = 7, NEW_TABLE_START = 5; // 7 numbered seats; a new table starts when 5 are seated
+const TABLE_IDEAL = 6; // 6max-best operation: 6-handed is the basic table size all tournament
 
 
 /* ---------- cards & 2-7 evaluation ---------- */
@@ -3874,8 +3874,8 @@ function thinkMs(p, kind, opts){
 }
 
 /* ---------- late-registration gamble ----------
-   In the final level before registration closes (and the back half of
-   the level before it), some short-stacked rivals who still have a
+   In the last levels before registration closes, some
+   short-stacked rivals who still have a
    re-entry left gamble for a fresh stack: wider jams / all-in calls
    with playable 2-7 hands (9/T-low 1-card draws, weak pats, low
    2-card draws). Not everyone: roughly a third keep defending their
@@ -3895,13 +3895,11 @@ function msToRegClose(){
   }
   return ms;
 }
-function gambleWindow(){ // 0 none / 0.55 pre-final back half / 1 final level
+function gambleWindow(){ // 0 none / 0.5 two levels out / 0.85 pre-final / 1 final
   if (!S.struct || !regOpen()) return 0;
   if (S.level === S.struct.regClose) return 1;
-  if (S.level === S.struct.regClose - 1 && !S.onBreak && !S.pendingBreak){
-    const dur = levelDurationMs(S.level);
-    if (dur - (S.levelEndAt - vnow()) > dur * 0.5) return 0.55;
-  }
+  if (S.level === S.struct.regClose - 1) return 0.85;
+  if (S.level === S.struct.regClose - 2) return 0.5;
   return 0;
 }
 function gambleIntensity(pl){
@@ -3910,11 +3908,12 @@ function gambleIntensity(pl){
   if (!win) return 0;
   const bb = curBlinds()[1];
   const stackBB = pl.stack / bb;
-  if (stackBB > 15 && pl.stack > START_STACK * 0.6) return 0;
+  if (stackBB > 18 && pl.stack > START_STACK * 0.6) return 0;
   if (pl.pers && pl.pers.gamble < 0.35) return 0; // stack defenders
-  const shortness = clamp((16 - stackBB) / 10, 0.25, 1);
+  const shortness = clamp((19 - stackBB) / 11, 0.25, 1);
   const closeness = S.level === S.struct.regClose
-    ? clamp(1 - msToRegClose() / levelDurationMs(S.level), 0.35, 1) : 0.4;
+    ? clamp(1 - msToRegClose() / levelDurationMs(S.level), 0.35, 1)
+    : S.level === S.struct.regClose - 1 ? 0.55 : 0.4;
   const persF = 0.75 + 0.45 * persOf(pl).gamble + persOf(pl).aggro * 0.12;
   return clamp(win * (0.45 + 0.55 * shortness) * (0.6 + 0.4 * closeness) * persF, 0, 1);
 }
@@ -3943,8 +3942,9 @@ function aiPreDraw(p, ctx){
   const stackBB = p.stack / bb;
   const pers = persOf(p);
   const skillAdj = p.skill === "strong" ? 1.2 : p.skill === "beginner" ? -1.2 : 0;
+  const postRegAdj = (!regOpen() && !S.handForHand && S.struct) ? 3.5 : 0;
   const eff = cls.score + skillNoise(p) + skillAdj + pers.loose * 6
-    - (p.female ? 2 : 0); // loose plays wider; female: slightly tighter
+    + postRegAdj - (p.female ? 2 : 0); // loose plays wider; female: slightly tighter
   const bub = bubbleTight(p);
   const g = gambleIntensity(p);
   const gHand = g > 0 && gambleEligible(p.cards, cls);
@@ -4045,7 +4045,7 @@ function aiPreDraw(p, ctx){
     const ip = ["BTN","CO","HJ"].includes(ctx.posCat);
     // a short stack re-shoves over an open with a range that
     // widens as it shrinks, instead of folding down to nothing
-    const threeBetTh = (p.skill === "beginner" ? 86 : 82) - pers.aggro * 5.5
+    const threeBetTh = (p.skill === "beginner" ? 84 : 81) - pers.aggro * 5.5
       + bub.aggro - shortAdj * 0.95;
     // Passive players just call with part of their 3bet range --
     // except in the SB, which never cold-calls an open: 3bet or
@@ -4075,7 +4075,7 @@ function aiPreDraw(p, ctx){
         (cls.type === "pat" && ev.cat === 0 && ev.ranks[0] <= 13) ||
         cls.type === "draw1" ||
         (cls.type === "draw2" && keepRanks.some(r => r <= 3));
-      let th = (p.skill === "strong" ? 55 : p.skill === "mid" ? 51 : 47)
+      let th = (p.skill === "strong" ? 54 : p.skill === "mid" ? 49 : 45)
         + (p.female ? 1 : 0) - pers.station * 4 - pers.loose * 2.5 + bub.call;
       // 16-30BB defends a little less (no room to play post-draw);
       // at 15BB and below the defence turns into a re-shove range
@@ -4096,7 +4096,7 @@ function aiPreDraw(p, ctx){
       return callOrFold(th - shortAdj * 0.35);
     }
     if (ctx.posCat === "SB") return {type:"fold"}; // SB vs open: 3bet or fold, never a cold call
-    const callTh = ({BTN:68, CO:72, HJ:74, MP:76, UTG:76}[ctx.posCat] ?? 72)
+    const callTh = ({BTN:66, CO:70, HJ:72, MP:74, UTG:74}[ctx.posCat] ?? 70)
       - pers.station * 3.8 - pers.loose * 2 + bub.call;
     if (curBB > 5) return callOrFold(callTh + 8 - shortAdj * 0.6); // oversized open
     // a short stack does not flat an open and then fold the draw:
@@ -4114,18 +4114,18 @@ function aiPreDraw(p, ctx){
       // beginners a little wider) or as a rare beginner mistake.
       // Passive players call part of this range instead of 4betting.
       if (pers.aggro < -0.3 && eff < 92 && rnd() < (-pers.aggro) * 0.35)
-        return callOrFold(81 - pers.station * 3 + bub.call);
+        return callOrFold(79 - pers.station * 3 + bub.call);
       const jamBB = p.skill === "beginner" ? 50 : 40;
       if (stackBB <= jamBB) return {type:"raise", to:maxTo};
       if (p.skill === "beginner" && rnd() < 0.02) return {type:"raise", to:maxTo};
       return raiseTo(ctx.currentBet * fourBetMult() * (1 + pers.aggro * 0.09));
     }
-    if (eff >= 81 - pers.station * 3 + bub.call - shortAdj * 0.8)
+    if (eff >= 79 - pers.station * 3 + bub.call - shortAdj * 0.8)
       return totalBB <= 15 && toCall < p.stack * 0.7
         ? {type:"raise", to:maxTo} // short opener goes with it
-        : callOrFold(81 - pers.station * 3 + bub.call - shortAdj * 0.8);
-    if (p.skill === "beginner" && eff >= 72 - shortAdj * 0.5
-        && rnd() < .45 * clamp(0.6 + pers.station * 0.5, 0.2, 1.2))
+        : callOrFold(79 - pers.station * 3 + bub.call - shortAdj * 0.8);
+    if (p.skill === "beginner" && eff >= 70 - shortAdj * 0.5
+        && rnd() < .5 * clamp(0.6 + pers.station * 0.5, 0.2, 1.2))
       return {type:"call"}; // mistake: 9-draw/T-pat vs 3bet (stations more)
     return {type:"fold"};
   }
@@ -4155,9 +4155,12 @@ function aiPreDraw(p, ctx){
       && (cls.type === "draw1" || cls.type === "draw2"
         || (isPat && ev.ranks[0] <= 11)))
     return {type:"call"};
-  if (p.skill === "beginner" && eff >= 80
-      && rnd() < clamp(.3 + pers.station * .25, .05, .6) * (S.handForHand ? 0.3 : 1))
+  if (p.skill === "beginner" && eff >= 78
+      && rnd() < clamp(.34 + pers.station * .25, .05, .65) * (S.handForHand ? 0.3 : 1))
     return {type:"call"}; // mistake (stations more)
+  if (p.skill !== "strong" && cls.type === "draw1" && eff >= 84
+      && rnd() < (p.skill === "beginner" ? .2 : .1) * (S.handForHand ? 0.25 : 1))
+    return {type:"call"}; // mistake: calling off a 1-card draw vs a 4bet
   if (p.skill === "mid" && isPat && ev.ranks[0] === 9
       && rnd() < clamp(.25 + pers.station * .3, .02, .6) * (S.handForHand ? 0.3 : 1))
     return {type:"call"}; // 98/97 pat 許容ライン
@@ -4219,7 +4222,8 @@ function aiPostDraw(p, ctx){
   const [sb, bb] = curBlinds();
   const pers = persOf(p);
   const bub = bubbleTight(p);
-  const score = madeScore(p.cards) + skillNoise(p) * 0.6 - (p.female ? 2 : 0);
+  const score = madeScore(p.cards) + skillNoise(p) * 0.6
+    + ((!regOpen() && !S.handForHand && S.struct) ? 3.5 : 0) - (p.female ? 2 : 0);
   const g = gambleIntensity(p);
   const maxTo = p.betRound + p.stack;
   const oppPat = ctx.oppDrawCounts.some(c => c === 0);
@@ -4245,7 +4249,7 @@ function aiPostDraw(p, ctx){
     return pairs[pairs.length - 1][0];
   };
   if (ctx.toCall === 0){
-    const valueTh = 66 + (oppPat ? 6 : 0) + (multiway ? 4 : 0) - (oppDrew >= 2 ? 5 : 0)
+    const valueTh = 64 + (oppPat ? 6 : 0) + (multiway ? 4 : 0) - (oppDrew >= 2 ? 5 : 0)
       - 10 * g - (pers.aggro > 0 ? pers.aggro * 4 : pers.aggro * 2.2) - pers.loose * 0.8 + bub.aggro * 0.6;
     if (score >= valueTh){
       // trap / slowplay check with a very strong hand: occasional,
@@ -4264,7 +4268,7 @@ function aiPostDraw(p, ctx){
     }
     if (score >= 52) return {type:"check"}; // showdown value
     // bluff with busted hand: aggressive types bluff far more
-    let bf = Math.min(.55, .03 + pers.bluff * (0.85 + pers.aggro * 0.35))
+    let bf = Math.min(.62, (.03 + pers.bluff * (0.85 + pers.aggro * 0.35)) * 1.25)
       * (ctx.wasAggressor ? 1.25 : 0.8) * (oppPat ? 0.45 : 1) * (multiway ? 0.4 : 1)
       * (p.female ? 0.7 : 1) * (1 + 1.2 * g) * (S.handForHand ? 0.4 : 1);
     // a short stack with a busted hand and little behind
@@ -4276,7 +4280,7 @@ function aiPostDraw(p, ctx){
   }
   // facing a bet
   const need = ctx.toCall / (S.pot + ctx.toCall);
-  let callTh = 84 - need * 60 + (oppPat ? 5 : 0) + (ctx.toCall >= p.stack ? 6 : 0) - 12 * g
+  let callTh = 80 - need * 60 + (oppPat ? 5 : 0) + (ctx.toCall >= p.stack ? 6 : 0) - 12 * g
     - pers.station * 7 - pers.loose * 2 + bub.call;
   // short behind relative to the pot: the price is already
   // laid and folding leaves too little to matter, so the
@@ -4309,9 +4313,9 @@ function aiPostDraw(p, ctx){
       return betTo(pickFrac([[.75,2],[1,3],[1.5,2],[2,p.stack < S.pot * 2 ? 2 : 1]]));
   }
   // bluff-raise: mostly aggressive strong/mid types
-  const bluffRaiseP = (p.skill === "strong" ? .05 + Math.max(0, pers.aggro) * .06
-    : p.skill === "mid" ? Math.max(0, pers.aggro - .35) * .08
-    : Math.max(0, pers.aggro - .5) * .05) * (S.handForHand ? 0.3 : 1);
+  const bluffRaiseP = (p.skill === "strong" ? .07 + Math.max(0, pers.aggro) * .07
+    : p.skill === "mid" ? Math.max(0, pers.aggro - .3) * .1
+    : Math.max(0, pers.aggro - .45) * .07) * (S.handForHand ? 0.3 : 1);
   if (score < 42 && !multiway && rnd() < bluffRaiseP && ctx.toCall < p.stack * .5)
     return betTo(pickFrac([[1,2],[1.5,2],[2,1]]));
   if (score >= callTh) return {type:"call"};
@@ -6433,10 +6437,10 @@ function handleBust(p, rankAtBust){
   p.inHand = false; clearSeatStatus(p); p.posLabel = ""; p.posCat = "";
   if (p.isHero){ S.heroBustRank = rankAtBust; return; }
   S.stats.bustTotal++;
-  // Re-entry rate varies with time so the overall rate stays ~50%:
-  // lower early, high in the final level (last-minute re-entries are
-  // common). Re-entries count toward the total; the 79 cap is only a
-  // last-resort guard once the field is already full.
+  // Re-entry rate: about 40-50% through registration, higher in
+  // the final level. Re-entries count toward the total-entry
+  // curve (buildEntrySchedule), so a re-entry holds back the next
+  // new entry instead of inflating the field past the curve.
   const pendingCount = S.players.filter(q => q.pendingReentry).length;
   const reentryOpen = canReentry(p) && S.totalEntries + pendingCount < S.fieldRange.max - 1; // headroom for hero
   const win = gambleWindow();
@@ -6445,22 +6449,19 @@ function handleBust(p, rankAtBust){
     S.stats.bustEligible++;
     if (isFinal) S.stats.bustFinalEligible++;
   }
-  const progress = clamp((vnow() - S.startV) / regNominalMs(), 0, 1);
-  const reentryProb = isFinal ? 0.88
-    : win > 0 ? 0.58
-    : progress < 0.35 ? 0.35 : progress < 0.7 ? 0.45 : 0.5;
+  const reentryProb = isFinal ? 0.75 : win > 0 ? 0.5 : 0.42;
   if (reentryOpen && rnd() < reentryProb){
     S.stats.reentryDecided++;
     if (isFinal) S.stats.reentryFinalDecided++;
     p.pendingReentry = true; p.alive = false; clearPlayerChips(p);
     const toClose = msToRegClose();
     let delay;
-    if (win > 0 && toClose > 8 * 60000 && rnd() < 0.55){
-      delay = toClose - rf(120000, 360000); // some register at the last minute
+    if (win > 0 && toClose > 8 * 60000 && rnd() < 0.2){
+      delay = toClose - rf(120000, 360000); // a few register at the last minute
     } else if (isFinal){
       delay = rf(45000, 150000); // fast enough to make the deadline
     } else {
-      delay = rf(120000, 420000);
+      delay = rf(60000, 210000); // reception and back to a seat, 1-3.5 min
     }
     if (toClose > 0) delay = clamp(delay, 15000, Math.max(15000, toClose - 90000));
     log("バスト " + p.name + bustWhere + bustPos + "。リエントリー受付へ向かいました。", "sys");
@@ -6481,104 +6482,69 @@ function handleBust(p, rankAtBust){
   }
   S.balancePending = true;
 }
-/* ---------- tables: 6-handed ideal early, 7max later, balancing ----------
-   While the field is still small (entries so far within about half
-   the expected final total AND registration in its first half) the
-   ideal table is 6-handed and no table of 4 or fewer is ever made:
-   5 and 7 are only the deviation when 6 is impossible. Tables are
-   the minimum number that fits 7max, spread evenly (sizes differ
-   by at most 1), which keeps every table as close to 6 as the
-   player count allows: 12 = 6/6, 13 = 7/6, 14 = 7/7, 15 = 5/5/5,
-   18 = 6/6/6, 19 = 7/6/6, 20 = 7/7/6, 21 = 7/7/7, 22 = 6/6/5/5,
-   24 = 6/6/6/6, 25 = 7/6/6/6, 28 = 7/7/7/7, 29 = 6/6/6/6/5,
-   30 = 6x5. New entries / re-entries sit at the shortest table,
-   filling toward 6 first and then 7; a new table opens only when
-   every table is at 7 and the next player arrives, and donors move
-   over between hands so every table is 5 or more and even again
-   (a row of 5-handed tables appears only at the 15 / 22 / 29
-   milestones). The one exception is a field of 8-9 (the tournament
-   starts with 5-12 players, and a 5-7 start grows through 8-9):
-   no even split exists without a 4-handed table, so play runs
-   7-handed plus a new table waiting with 1-2 players (the clock
-   keeps running) until 10 are seated, when donors move over
-   between hands to even it to 5/5. Otherwise no 1-4 player
-   waiting table is created in this phase: a newcomer who cannot
-   be seated yet stays at reception until the between-hands move
-   opens the new table, and is seated as part of that move so no
-   4-handed table is ever shown. Busts
-   are rebalanced the same way, breaking a table when the player
-   count no longer needs it (22 -> 21 breaks back to 7/7/7).
-   Once registration has progressed (past about half the expected
-   final entries, or into the second half of the registration
-   period) play moves to normal 7max operation: newcomers fill the
-   shortest table toward 7. As the field approaches its peak
-   (about three quarters of the expected entries in, or the last
-   two registration levels) the floor stops carrying spare tables:
-   excess tables are broken and their players redistributed so
-   the remaining tables run 6-7 handed instead of a row of 4-6
-   handed tables with empty seats everywhere (41 players on 8
-   tables breaks down toward 6 tables, not left at 8). A one-seat
-   hysteresis keeps a table that has just been broken from being
-   reopened by the next entry. Only in this later operation can
-   a new table wait for 5 to start (the floor caps
-   that wait at about 5 min, about 2.5 min once 4 are seated, and
-   resolves it by moving donors over or dissolving it into empty
-   seats). After registration closes, balancing is strict: table
-   sizes differ by at most 1, with table breaks down to the minimum
-   number of tables and even redistribution. All moves happen
-   between hands and take movement time. */
+/* ---------- tables: 6max-best operation, balancing ----------
+   The basic table is 6-handed for the whole tournament (the
+   live field ran 28 players as 6/6/6/5/5 over five tables, not
+   7/7/7/7 over four). A new table opens as soon as the players
+   present exceed six per table, provided the split still
+   averages at least 5 a table: 15 = 5/5/5, 20 = 5x4, 25 = 5x5,
+   28 = 6/6/6/5/5, 31 = 6/5/5/5/5/5, 37 opens a seventh table.
+   Below that average the deviation is upward instead of making
+   a 4-handed table: 13 = 7/6, 14 = 7/7, 19 = 7/6/6, and the
+   8-9 player start runs 7-handed plus a waiting table (1-2
+   seated, clock running) until 10 are seated, then donors even
+   it to 5/5. Sizes always differ by at most 1. New entries /
+   re-entries sit at the shortest table; when their arrival is
+   what pushes the field past six per table they stay at
+   reception until the between-hands move opens the new table
+   and donors move over, and they are seated as part of that
+   move. Busts break a table once the field fits six-handed on
+   one fewer table (with a two-seat hysteresis while
+   registration is open, so a table is not broken and reopened
+   by the next entry; after registration closes a 4-handed
+   table is broken into the others instead of being left
+   short). The final table is the exception at 7. All moves
+   happen between hands and take movement time. */
 const WAIT_CAP_MS = 5 * 60000;        // max wait from the first player seated
 const WAIT_FOUR_GRACE_MS = 150000;    // max extra wait once 4 are seated (2.5 min)
 const startedTables = () => S.tables.filter(t => t.started);
 const waitingTables = () => S.tables.filter(t => !t.started);
 const pendingSeatCount = () => S.players.filter(p => p.pendingSeat).length;
-function earlyShortTablePhase(){
-  // Early phase: still within about half the expected final
-  // entries and in the first half of the registration period.
-  if (!S.struct || !regOpen()) return false;
-  if (S.entryTarget && S.totalEntries * 2 > S.entryTarget) return false;
-  return (vnow() - S.startV) * 2 < regNominalMs();
+function sixMaxBestPhase(){
+  // 6-handed basic operation until the final table is set.
+  return !!S.struct && !S.finalTable && !S.ftPhoto;
 }
 const seatedTotal = () => S.tables.reduce((a, t) => a + t.seats.length, 0);
-/* Mid-tournament peak: registration is still open and the early
-   6-handed phase is over, and the field is approaching its peak
-   size -- about three quarters of the expected final entries are
-   in, or play has reached the last two registration levels.
-   From here the floor fills toward 7max and breaks spare tables
-   instead of letting empty seats accumulate across too many
-   tables while busts outpace the remaining entries. */
-function peakFillPhase(){
-  if (!S.struct || !regOpen() || earlyShortTablePhase()) return false;
-  if (S.level >= S.struct.regClose - 1) return true;
-  return S.entryTarget > 0 &&
-    S.totalEntries >= Math.ceil(S.entryTarget * 0.75);
-}
 function desiredTableCount(players){
-  // Minimum number of 7max tables. Early on, spreading that many
-  // tables evenly is what keeps every table closest to the ideal
-  // of 6 (15 = 5/5/5, 20 = 7/7/6, 22 = 6/6/5/5, 30 = 6x5) and
-  // never leaves a table of 4 or fewer once 10+ are playing.
-  return Math.max(1, Math.ceil(Math.max(1, players) / TABLE_MAX));
+  // 6max-best table count: enough tables for six a table, but
+  // never so many that the average drops under 5 (13 = 2 tables
+  // 7/6, not 3 tables 5/4/4; 28 = 5 tables 6/6/6/5/5).
+  const n = Math.max(1, players);
+  return Math.max(1, Math.min(Math.ceil(n / TABLE_IDEAL),
+    Math.floor(n / NEW_TABLE_START) || 1));
 }
-/* Is a table break due to pack the field down? Early on (closest
-   to 6), in the final registration level, and after registration
-   closes this is strict: any table beyond the 7max minimum
-   breaks. In the peak-fill phase it breaks with one seat of
-   hysteresis -- the players must fit the remaining tables with
-   a seat to spare -- so 41 players on 8 tables breaks twice
-   toward 6 tables of 6-7, while 42 on 7 tables (6 each, entries
-   still filling the empty seats) is left alone until a bust
-   makes it 41. Between the early phase and the peak, tables are
-   not broken: entries are still arriving fast enough to fill
-   the empty seats. */
+/* Is a table break due? Once busts leave more tables than the
+   6max-best count and the field fits six-handed on one fewer
+   table, a table breaks and its players redistribute evenly.
+   While registration is open there is a two-seat hysteresis
+   (24 players on five tables stays 5/5/5/5/4 for the entries
+   still coming; at 22 it breaks to four tables), so a table
+   is not broken and reopened by the next entry. After
+   registration closes the hysteresis goes, and a table down
+   to 4 breaks into the others (14 left on three tables breaks
+   to 7/7) rather than running short-handed beside fuller
+   tables. */
 function tablePackingDue(){
   if (!S.struct || S.tables.some(t => t.waitingForTen)) return false;
+  if (S.tables.length < 2) return false;
   const players = seatedTotal() + pendingSeatCount();
   if (S.tables.length <= desiredTableCount(players)) return false;
-  if (earlyShortTablePhase() || !regOpen() ||
-      S.level >= S.struct.regClose) return true;
-  if (peakFillPhase())
-    return players <= (S.tables.length - 1) * TABLE_MAX - 1;
+  const fitSix = (S.tables.length - 1) * TABLE_IDEAL;
+  if (players <= fitSix - (regOpen() ? 2 : 0)) return true;
+  if (!regOpen()){
+    const sizes = startedTables().map(t => t.seats.length);
+    if (sizes.length && Math.min(...sizes) <= 4) return true;
+  }
   return false;
 }
 function startTable(t){
@@ -6714,7 +6680,7 @@ function recentEntryCount(ms){
 function entryPaceLow(){
   const elapsedMin = (vnow() - S.startV) / 60000;
   if (elapsedMin > 40 && recentEntryCount(10 * 60000) <= 1) return true;
-  const nextAt = S.entrySchedule[S.stats.newEntries];
+  const nextAt = S.entrySchedule[Math.max(0, S.totalEntries - S.initialCount)];
   if (nextAt !== undefined && nextAt - elapsedMin > 7 &&
       !S.players.some(p => p.pendingReentry)) return true; // nothing coming for a while
   return false;
@@ -6728,7 +6694,7 @@ function waitingResolutionDue(t){
   // The reg-close arm is a safety net that entry pace makes
   // practically unreachable (10 seated within the first minutes).
   if (t.waitingForTen) return seatedTotal() >= 10 || !regOpen();
-  if (earlyShortTablePhase()) return true; // no other waiting table early on: resolve at once
+  if (sixMaxBestPhase()) return true; // no other waiting table: resolve at once
   if (!regOpen()) return true;
   if (S.level >= S.struct.regClose) return true; // final level: no waiting table left
   if (t.crossedBreak || S.pendingBreak) return true; // do not carry it over a break
@@ -6745,11 +6711,7 @@ function waitingResolutionDue(t){
   return false;
 }
 function balanceTargetDiff(){
-  if (!regOpen()) return 1; // after reg close: sizes differ by at most 1
-  if (earlyShortTablePhase()) return 1; // early tables stay even around the ideal of 6
-  if (peakFillPhase()) return 1; // peak fill: tables run 6-7, never 7 beside 5
-  if (S.level >= S.struct.regClose) return 2; // final level (waiting tables resolved separately)
-  return 2; // late registration, filling toward 7max
+  return 1; // 6max-best: table sizes differ by at most 1, all tournament
 }
 function startedDiff(){
   const sizes = startedTables().map(t => t.seats.length);
@@ -6761,11 +6723,7 @@ function updateImbalanceClock(){
   } else S.imbalanceSince = 0;
 }
 function imbalanceDue(){
-  const diff = startedDiff();
-  if (diff <= balanceTargetDiff()) return false;
-  if (diff >= 5 || !regOpen() || earlyShortTablePhase() || peakFillPhase()) return true;
-  const persistMs = 45000; // floor acts within the hand or two, not minutes later
-  return !!S.imbalanceSince && vnow() - S.imbalanceSince >= persistMs;
+  return startedDiff() > balanceTargetDiff();
 }
 /* Live balancing order: movers are taken every other seat
    around the blind order, starting with the player who would be
@@ -7081,19 +7039,18 @@ function planWaitingResolution(w){
   }
   return {type:"waiting-start", moves, removeTables:[], startTables:[w]};
 }
-/* Early phase: open the next table only when every table is full
-   at 7 and the next player(s) arrive, i.e. the players present
-   (seated + waiting to be seated) need one more 7max table than
-   exists. Opening then keeps every table at 5 or more and even
-   (14 = 7/7 -> 15 = 5/5/5; 21 = 7/7/7 -> 22 = 6/6/5/5;
-   28 = 7/7/7/7 -> 29 = 6/6/6/6/5), so a row of 5-handed tables
-   appears only at those milestones and entries then fill the
-   shortest table toward 6 and then 7. Donors move over between
-   hands; the newcomer(s) are seated as part of the same move
-   (startBalancePlan) and the clock follows the physical seats. */
-function planEarlyOpenTable(){
-  if (!earlyShortTablePhase()) return null;
-  const pending = S.players.filter(pl => pl.pendingSeat);
+/* Open the next table when the players present (seated +
+   waiting to be seated) need one more table than exists at
+   six a table (desiredTableCount): 15th player opens a third
+   table (5/5/5), 20th a fourth (5x4), 25th a fifth, so 28
+   runs 6/6/6/5/5. Donors move over between hands; the
+   newcomer(s) who triggered the opening are seated as part of
+   the same move (startBalancePlan) and the clock follows the
+   physical seats. */
+function planOpenTable(){
+  if (!sixMaxBestPhase()) return null;
+  if (waitingTables().length) return null; // waiting table resolves first
+  const pending = S.players.filter(pl => pl.pendingSeat && !pl.inTransit);
   const seated = seatedTotal();
   const players = seated + pending.length;
   // 8-9 players: no even split without a 4-handed table, so the
@@ -7103,9 +7060,7 @@ function planEarlyOpenTable(){
   const tablesNeeded = desiredTableCount(players);
   if (tablesNeeded <= S.tables.length) return null;
   const readyPending = pending.some(pl => vnow() >= pl.seatReadyAt);
-  const allFull = S.tables.length > 0 &&
-    S.tables.every(t => t.seats.length >= TABLE_MAX);
-  if (!(pending.length && (readyPending || allFull))) return null;
+  if (!(pending.length && readyPending)) return null;
   // The new table exists from the moment the floor opens it, but it
   // does not start (seat draw + button) until every mover and the
   // newcomer have physically arrived and sat down.
@@ -7131,7 +7086,7 @@ function planEarlyOpenTable(){
     sim.set(donor.id, sim.get(donor.id) - 1);
     donorNeed--;
   }
-  return {type:"open-table", moves, removeTables:[], startTables:[], newTable};
+  return {type:"open-table", moves, removeTables:[], startTables:[], newTable, share};
 }
 function planTableBreak(){
   const victim = S.tables.slice().sort((a, b) =>
@@ -7214,23 +7169,17 @@ function planBalanceActionInner(){
   // postponing the move hand after hand. balanceTables() gives the
   // walker a short, capped chance to sit (and be the 5th) first.
   if (dueW) return planWaitingResolution(dueW);
-  // Early phase: open the next table (with donor moves)
-  // before a newcomer would have to wait at a short table.
-  const openPlan = planEarlyOpenTable();
+  // Open the next table (with donor moves) when the field
+  // passes six a table.
+  const openPlan = planOpenTable();
   if (openPlan) return openPlan;
-  // Too many tables for the players left: break one and redistribute
-  // evenly (tablePackingDue). Early on this restores the
-  // closest-to-6 spread after busts; from the mid-tournament peak
-  // on, spare tables break so the field fills toward 7max instead
-  // of running a row of 4-6 handed tables (41 players on 8 tables
-  // packs toward 6), and from the final registration level on --
-  // strictly after registration closes -- tables pack to the
-  // minimum number of 7max tables. A newcomer still walking to a
-  // seat does not block the break: they are counted in the total
-  // and sit at a surviving table. A waiting-for-10 table is never
-  // broken back into the main table after a bust (7+1 -> 6+1
-  // stays); newcomers fill the waiting table and it evens to 5/5
-  // at 10 seated instead.
+  // Too many tables for the players left: break one and
+  // redistribute evenly (tablePackingDue). A newcomer still
+  // walking to a seat does not block the break: they are
+  // counted in the total and sit at a surviving table. A
+  // waiting-for-10 table is never broken back into the main
+  // table after a bust (7+1 -> 6+1 stays); newcomers fill the
+  // waiting table and it evens to 5/5 at 10 seated instead.
   if (tablePackingDue()) return planTableBreak();
   updateImbalanceClock();
   if (imbalanceDue()) return planDiffBalance();
@@ -7364,8 +7313,13 @@ function startBalancePlan(plan){
       sim.set(tr.to.id, sim.get(tr.to.id) + 1);
     }
     for (const pl of S.players.filter(x => x.pendingSeat && !x.inTransit)){
-      const dest = S.tables.filter(t => sim.get(t.id) < TABLE_MAX)
-        .sort((a, b) => sim.get(a.id) - sim.get(b.id))[0];
+      // the newcomers who triggered the opening sit at the new
+      // table first, up to its even share; only extras beyond
+      // the share fill the shortest existing table
+      const dest = (plan.newTable && sim.get(plan.newTable.id) < (plan.share || NEW_TABLE_START))
+        ? plan.newTable
+        : S.tables.filter(t => sim.get(t.id) < TABLE_MAX)
+            .sort((a, b) => sim.get(a.id) - sim.get(b.id))[0];
       if (!dest) break;
       addTransit(pl, null, dest, true);
       sim.set(dest.id, sim.get(dest.id) + 1);
@@ -7630,22 +7584,26 @@ function attemptBalanceTick(){
   renderSeats();
 }
 function seatPlayer(p){
-  // Already seated (e.g. seated as part of an open-table move):
-  // never seat the same player twice.
+  // Already seated (e.g. seated as part of an open-table move),
+  // or already walking to a seat card: never seat twice.
   const already = S.tables.find(t => t.seats.includes(p.id));
   if (already) return already;
-  // Early phase (6-handed ideal): sit at the shortest table, filling
-  // toward 6 first and then 7 (13 = 7/6, 20 = 7/7/6, 21 = 7/7/7).
-  // If every table is full at 7, do not seat the newcomer at a
-  // 1-player waiting table: return null and stay pending until the
-  // between-hands move opens the next table and donors have moved
-  // over (planEarlyOpenTable), which seats them in the same move.
-  // The exception is an 8-9 player field, where no even split
-  // exists without a 4-handed table: the newcomer opens / fills a
-  // waiting table beside the 7-handed table and it evens to 5/5
-  // once 10 are seated (waitingForTen).
-  if (earlyShortTablePhase() &&
-      waitingTables().some(t => t.waitingForTen) && seatedTotal() >= 10){
+  if (p.inTransit) return p.inTransit.to;
+  // 6max-best seating: sit at the shortest started table,
+  // filling toward 6. When this arrival pushes the field past
+  // six a table (25th player on four tables, 15th on two),
+  // the newcomer stays at reception until the between-hands
+  // move opens the next table and donors have moved over
+  // (planOpenTable), which seats them in the same move -- the
+  // tables then run 5x5 / 5/5/5 and fill back toward 6
+  // (28 = 6/6/6/5/5), instead of packing to 7 a table.
+  // Below an average of 5 the deviation is upward: the 13th
+  // and 14th players sit 7/6 and 7/7, the 19th makes 7/6/6.
+  // The one waiting table is the 8-9 player start: no even
+  // split exists without a 4-handed table, so the newcomer
+  // opens / fills a waiting table beside the 7-handed table
+  // and it evens to 5/5 once 10 are seated (waitingForTen).
+  if (waitingTables().some(t => t.waitingForTen) && seatedTotal() >= 10){
     // 10 are seated: hold further newcomers at reception until the
     // between-hands donor move evens the tables to 5/5, instead of
     // letting the waiting table fill to 5 and start 7/5 while the
@@ -7653,7 +7611,13 @@ function seatPlayer(p){
     S.balancePending = true;
     return null;
   }
-  if (earlyShortTablePhase() && !waitingTables().length){
+  if (!waitingTables().length){
+    const playersPresent = seatedTotal() + pendingSeatCount();
+    if (playersPresent >= 10 &&
+        desiredTableCount(playersPresent) > startedTables().length){
+      S.balancePending = true;
+      return null; // held at reception: the new table opens between hands
+    }
     // Capacity counts movers already walking to a table, and a seat
     // is only free once its previous player has physically stood.
     const cand = startedTables()
@@ -7680,31 +7644,20 @@ function seatPlayer(p){
         "全体10名に達したら5/5に均して開始します。", "sys");
     // fall through: the common seating below fills the waiting table
   }
-  // Late registration / 7max: fill a waiting new table first (so it
-  // reaches 5 and starts), then the shortest started table (tables
-  // grow from 6 to 7 this way); open a new waiting table only when
-  // every started table is full. In the peak-fill phase the order
-  // flips: empty seats at started tables are filled toward 7
-  // first, so a waiting table is not kept alive -- and a spare
-  // table not started -- while started tables sit short; it is
-  // dissolved into those empty seats instead.
+  // A waiting table (the 8-9 start) fills first; otherwise the
+  // shortest started table. No other waiting table is created:
+  // a newcomer who would open a table is held at reception
+  // above until the donor move opens it properly.
   const waitingCand = () => waitingTables()
     .filter(t => t.seats.length < TABLE_MAX && tableEffectiveSize(t) < TABLE_MAX)
     .sort((a, b) => tableEffectiveSize(b) - tableEffectiveSize(a))[0];
   const startedCand = () => startedTables()
     .filter(t => t.seats.length < TABLE_MAX && tableEffectiveSize(t) < TABLE_MAX)
     .sort((a, b) => tableEffectiveSize(a) - tableEffectiveSize(b))[0];
-  let cand = peakFillPhase() ? (startedCand() || waitingCand())
-    : (waitingCand() || startedCand());
+  const cand = waitingCand() || startedCand();
   if (!cand){
-    cand = {id:Math.max(0, ...S.tables.map(t => t.id)) + 1, seats:[], buttonId:-1,
-      started:false, waitingSince:vnow(), fourSince:0, crossedBreak:false, deckReady:true,
-      nextHandAt:vnow() + rf(60000, 120000),
-      nextDealerAt:vnow() + rf(60, 90) * 60000, dealerChangeUntil:0};
-    S.tables.push(cand);
-    S.stats.waitingOpened++;
-    log("新しいテーブル（Table " + (cand.id + 1) + "）を開きました。" +
-        NEW_TABLE_START + "名集まったら開始します。", "sys");
+    S.balancePending = true;
+    return null;
   }
   // a new entry / re-entry draws one of the empty seats at
   // whichever table the floor sends them to
@@ -8769,73 +8722,89 @@ async function playHeroHand(){
 }
 
 /* ---------- entry growth ----------
-   Start: 5-12 players (initialGroupSizes; 8-9 run 7-handed plus
-   a waiting table until 10 are seated, then 5/5). Entries are front-loaded like a
-   real JOPT field: frequent early, slowing over time, reaching
-   75-79 total entries by the registration deadline (re-entries
-   included). Milestones for new entries: +5-7 by 10min, +14-19 by
-   30min, +26-32 by 60min; first addition 1-3min after the start.
-   Registration counts on the clock immediately; seating follows
-   after 30-90s of reception/walking and only from the next hand.
-   Early new entries are not throttled by re-entries; the total is
-   trimmed on the late new-entry side instead. */
+   The field starts with 5-12 players and grows to the selected
+   final total along a generalised entry tendency, not a fixed
+   replay of one event: a fast inflow through the first level
+   (roughly a quarter of the remaining entries), about half in
+   by the middle of registration, a second surge through the
+   later levels, then a taper into the close. Each run draws
+   its own pace -- some fields fill early, some late -- and the
+   shape's knots wobble around the tendency, so entry timing
+   drifts naturally from run to run while the overall shape
+   holds. The schedule is a list of total-entry milestones
+   (new entries and re-entries together): a new entry is added
+   when the clock reaches the next milestone and the total,
+   counting re-entries already on their way back, has not
+   reached it yet, so re-entries hold back new entries instead
+   of inflating the field past the curve. Registration counts
+   on the clock immediately; seating follows after 30-90s of
+   reception/walking and only from the next hand. */
 function regNominalMs(){
   let min = 0;
   for (let lv = 1; lv <= S.struct.regClose; lv++) min += S.struct.levelMin(lv);
   min += S.struct.breaksAfter.filter(b => b < S.struct.regClose).length * BREAK_MIN;
   return min * 60000;
 }
+const ENTRY_SHAPE = [ // [fraction of registration time, fraction of remaining entries in]
+  [0, 0], [0.08, 0.23], [0.18, 0.37], [0.32, 0.46],
+  [0.45, 0.58], [0.77, 0.84], [0.93, 0.95], [1, 1]
+];
 function buildEntrySchedule(){
   const regMin = regNominalMs() / 60000;
-  const fast = S.struct.key === "B";
-  const scale = S.entryTarget / 77; // representative curve is the ~80 field
-  const sc = v => Math.max(1, Math.round(v * scale));
-  const add10 = sc(fast ? ri(6, 8) : ri(5, 7));
-  const add30 = sc(fast ? ri(16, 20) : ri(13, 17));
-  const add60 = sc(fast ? ri(29, 35) : ri(25, 31));
-  S.entryPlan = {add10, add30, add60, regMin, target:S.entryTarget, initial:S.initialCount};
-  const anchors = [[0,0],[2,1],[10,add10],[30,add30],[60,add60]];
-  const totalNew = S.entryTarget - S.initialCount;
+  // milestones aim one short of the target: re-entries already
+  // on their way back at the close land on top of the curve
+  const schedTarget = Math.max(S.initialCount + 1, S.entryTarget - 1);
+  const remaining = schedTarget - S.initialCount;
+  const tri = () => (rnd() + rnd() + rnd()) / 3 * 2 - 1; // bell-shaped -1..1
+  const pace = tri(); // + front-loaded run, - back-loaded run
+  const anchors = ENTRY_SHAPE.map(([tf, ef], i) => {
+    if (i === 0) return [0, S.initialCount];
+    if (i === ENTRY_SHAPE.length - 1) return [regMin, schedTarget];
+    const tFrac = clamp(tf + tri() * 0.035, 0.02, 0.98);
+    const eFrac = clamp(ef + tri() * 0.05 +
+      pace * 0.06 * Math.sin(Math.PI * tf), 0.02, 0.99);
+    return [tFrac * regMin, S.initialCount + eFrac * remaining];
+  });
+  // keep the interior knots strictly increasing in both axes,
+  // with room left for the knots still to come
+  for (let i = 1; i < anchors.length - 1; i++){
+    const left = anchors.length - 1 - i;
+    anchors[i][0] = clamp(anchors[i][0],
+      anchors[i - 1][0] + regMin * 0.012, regMin * (1 - 0.015 * left));
+    anchors[i][1] = clamp(anchors[i][1],
+      anchors[i - 1][1] + remaining * 0.008,
+      schedTarget - remaining * 0.01 * left);
+  }
+  S.entryPlan = {anchors, regMin, target:S.entryTarget,
+    schedTarget, initial:S.initialCount, pace};
   S.entrySchedule = [];
   let prev = 0;
-  for (let k = 1; k <= totalNew; k++){
-    let t;
-    if (k <= add60){
-      for (let i = 1; i < anchors.length; i++){
-        if (k <= anchors[i][1]){
-          const [t0,c0] = anchors[i-1], [t1,c1] = anchors[i];
-          t = t0 + (t1 - t0) * (k - c0) / Math.max(1, c1 - c0);
-          break;
-        }
+  for (let total = S.initialCount + 1; total <= schedTarget; total++){
+    let t = anchors[anchors.length - 1][0];
+    for (let i = 1; i < anchors.length; i++){
+      if (total <= anchors[i][1]){
+        const [t0, c0] = anchors[i - 1], [t1, c1] = anchors[i];
+        t = t0 + (t1 - t0) * (total - c0) / Math.max(0.001, c1 - c0);
+        break;
       }
-    } else {
-      const frac = (k - add60) / Math.max(1, totalNew - add60);
-      t = 60 + (regMin - 60) * Math.pow(frac, 1.55); // concave: pace keeps falling
     }
-    t += k === 1 ? rf(-0.7, 0.7) : rf(-0.4, 0.4);
-    if (k === 1) t = clamp(t, 1, 3);          // first addition within 1-3 min
-    if (k <= add10) t = Math.min(t, 9.6);     // several additions by 10 min, guaranteed
-    t = clamp(Math.max(t, prev + 0.08), 0.5, regMin - 1.5);
+    t += tri() * 1.2;
+    t = clamp(Math.max(t, prev + 0.08), 0.5, regMin - 0.5);
     S.entrySchedule.push(t);
     prev = t;
   }
 }
 function plannedTotalAt(elapsedMin){
   const plan = S.entryPlan;
-  if (!plan) return S.entryTarget;
-  const anchors = [[0,0],[2,1],[10,plan.add10],[30,plan.add30],[60,plan.add60]];
-  if (elapsedMin <= 60){
-    for (let i = 1; i < anchors.length; i++){
-      if (elapsedMin <= anchors[i][0]){
-        const [t0,c0] = anchors[i-1], [t1,c1] = anchors[i];
-        return plan.initial + c0 + (c1 - c0) * (elapsedMin - t0) / (t1 - t0);
-      }
+  if (!plan || !plan.anchors) return S.entryTarget;
+  const anchors = plan.anchors;
+  for (let i = 1; i < anchors.length; i++){
+    if (elapsedMin <= anchors[i][0]){
+      const [t0, c0] = anchors[i - 1], [t1, c1] = anchors[i];
+      return c0 + (c1 - c0) * (elapsedMin - t0) / Math.max(0.001, t1 - t0);
     }
-    return plan.initial + plan.add60;
   }
-  const frac = clamp((elapsedMin - 60) / Math.max(1, plan.regMin - 60), 0, 1);
-  return plan.initial + plan.add60 +
-    (plan.target - plan.initial - plan.add60) * Math.pow(frac, 0.65);
+  return anchors[anchors.length - 1][1];
 }
 function addNewEntrant(){
   if (S.nextRivalIdx >= 139) return false;
@@ -9069,22 +9038,23 @@ function processEntries(){
   const elapsedMin = (vnow() - S.startV) / 60000;
   const pending = S.players.filter(p => p.pendingReentry).length;
   let added = 0;
-  while (added < 2 && S.stats.newEntries < S.entrySchedule.length &&
-         S.entrySchedule[S.stats.newEntries] <= elapsedMin){
-    // Late trim: after 60min, re-entries already made hold back new
-    // entries so the total lands at 75-79. Early entries never wait.
-    const reserve = Math.round((elapsedMin > (S.entryPlan.regMin - 60) ? 3 : elapsedMin > 120 ? 2 : 0) * (S.entryTarget / 77));
-    if (elapsedMin > 60 && S.totalEntries + pending >= plannedTotalAt(elapsedMin) - reserve + 0.5) break;
+  // Total-entry milestones: the next new entry is due when the
+  // clock reaches its milestone and the total -- re-entries
+  // already on their way back included -- has not reached it.
+  while (added < 2){
+    const idx = S.totalEntries + pending - S.initialCount;
+    if (idx < 0 || idx >= S.entrySchedule.length) break;
+    if (S.entrySchedule[idx] > elapsedMin) break;
     if (S.totalEntries + pending >= S.fieldRange.max - 1) break;
     if (!addNewEntrant()) break;
     added++;
   }
-  // Final rush just before the deadline: fill up to the target.
+  // Final rush just before the deadline: if registrations have
+  // slipped behind the curve, fill toward the target.
   const regMin = S.entryPlan ? S.entryPlan.regMin : 0;
   if (regMin && elapsedMin >= regMin - 3){
-    // count only a few pending re-entries here so the selected range's
-    // lower bound is reached even if some registrations slip
-    while (S.totalEntries + Math.min(pending, 3) < Math.max(S.fieldRange.min, S.entryTarget - 2) && added < 6){
+    while (S.totalEntries + Math.min(pending, 3) <
+           Math.max(S.fieldRange.min, S.entryTarget - 2) && added < 6){
       if (!addNewEntrant()) break;
       added++;
     }
@@ -9159,7 +9129,25 @@ function backgroundHand(table){
   const avgBB = seated.reduce((a,p) => a + p.stack, 0) / seated.length / bb;
   // hand-for-hand: fewer contestants, smaller pots, far fewer all-ins
   const nContest = Math.min(seated.length,
-    rnd() < (S.handForHand ? .78 : .45) ? 2 : 3);
+    rnd() < (S.handForHand ? .78 : .4) ? 2 : 3);
+  /* Correlated big pots ("coolers"): the old abstraction rolled
+     each contestant's commitment independently, so both sides
+     committing most of a stack in the same hand -- a pat against
+     a pat, a 1-card draw calling a 4bet, a post-draw raise war --
+     almost never happened, and the field busted far slower than
+     live. A few percent of hands are now coolers where every
+     contestant commits a large share together: rarer deep,
+     most frequent at 16-45BB average, and much more frequent
+     after registration closes, when late entrants sit at
+     10-20BB, the ante orbit costs 3BB at a 6-handed table and
+     there is no re-entry to fall back on. That post-close
+     resolution is what took the live field from 45 left in Lv9
+     to 21 in Lv11. */
+  const postReg = S.struct && S.level > S.struct.regClose;
+  const coolerDepthF = avgBB > 70 ? .55 : avgBB > 45 ? .8
+    : avgBB > 28 ? 1.15 : avgBB > 16 ? 1.25 : .9;
+  const cooler = !S.handForHand && rnd() < .055 * coolerDepthF
+    * (postReg ? 3.4 : S.level >= S.struct.regClose - 3 ? .7 : 1);
   // loose / aggressive / station types end up in pots more often
   const pool = seated.slice();
   const contestants = [];
@@ -9182,8 +9170,14 @@ function backgroundHand(table){
     const q = persOf(p);
     let c;
     const lateLv = S.level >= S.struct.regClose - 2;
-    const aiF = (1 + q.aggro * 0.35) * (S.handForHand ? 0.22 : 1); // all-in appetite
-    if (gambleIntensity(p) > 0.3 && rnd() < .28) c = p.stack; // re-entry gamble all-in
+    const aiF = (1 + q.aggro * 0.35) * (S.handForHand ? 0.22 : 1)
+      * (postReg && !S.handForHand ? 2.8 : 1); // all-in appetite
+    if (cooler){
+      let frac = rf(.45, 1);
+      if (p.skill === "beginner") frac = Math.min(1, frac * 1.15); // calls off wider
+      c = rnd() < .35 ? p.stack : p.stack * frac;
+    }
+    else if (gambleIntensity(p) > 0.3 && rnd() < .3) c = p.stack; // re-entry gamble all-in
     // short-stack all-in frequency by band, at every stage:
     // the later levels are exactly when a short stack must
     // double up or bust, so there is no late-level discount
@@ -9191,16 +9185,16 @@ function backgroundHand(table){
     else if (stackBB <= 5 && rnd() < .88 * aiF) c = p.stack;
     else if (stackBB <= 8 && rnd() < .74 * aiF) c = p.stack;
     else if (stackBB <= 11 && rnd() < .58 * aiF) c = p.stack;
-    else if (stackBB <= 15 && rnd() < .44 * aiF) c = p.stack;
-    else if (stackBB <= 20 && rnd() < (lateLv ? .1 : .2) * aiF) c = p.stack;
-    else if (stackBB <= 35 && rnd() < (lateLv ? .025 : .08) * aiF) c = p.stack; // all-in pot
-    else if (stackBB > 35 && rnd() < (lateLv ? .012 : .05) * aiF) c = p.stack; // deep NL all-in pot (early busts)
-    else if (rnd() < (S.level >= S.struct.regClose - 1 ? .04 : .07)
+    else if (stackBB <= 15 && rnd() < .55 * aiF) c = p.stack;
+    else if (stackBB <= 20 && rnd() < (lateLv ? .18 : .3) * aiF) c = p.stack;
+    else if (stackBB <= 35 && rnd() < (lateLv ? .06 : .11) * aiF) c = p.stack; // all-in pot
+    else if (stackBB > 35 && rnd() < (lateLv ? .03 : .07) * aiF) c = p.stack; // deep NL all-in pot (early busts)
+    else if (rnd() < (postReg ? .16 : S.level >= S.struct.regClose - 1 ? .08 : .1)
         * (1 + q.aggro * 0.3) * (S.handForHand ? 0.35 : 1))
-      c = Math.min(p.stack, roundToChipUnit(p.stack * rf(.4, .9))); // big pot
+      c = Math.min(p.stack, roundToChipUnit(p.stack * (postReg ? rf(.55, 1) : rf(.45, .95)))); // big pot
     else c = roundToChipUnit(bb * (avgBB < 18 ? rf(2.0, 5.5)
         : avgBB < 30 ? rf(2.2, 6.5) : avgBB < 55 ? rf(2.4, 7.5) : rf(2.6, 9))
-      * (1 + q.aggro * 0.16 + q.loose * 0.06) * (S.handForHand ? 0.75 : 1));
+      * 1.08 * (1 + q.aggro * 0.16 + q.loose * 0.06) * (S.handForHand ? 0.75 : 1));
     if (c >= p.stack) c = p.stack; // all-in exact
     return clamp(c, Math.min(p.stack, bb), p.stack);
   });
@@ -9243,10 +9237,10 @@ function backgroundHand(table){
   });
   // blind/ante attrition for the rest of the table (chips move to the pot winner over time)
   const others = seated.filter(p => !contestants.includes(p));
-  if (others.length && rnd() < .8){
+  if (others.length && rnd() < .9){
     const payer = pick(others);
     const amt = Math.min(payer.stack,
-      Math.max(currentChipUnit(), roundToChipUnit(bb * rf(.5, 1.2))));
+      Math.max(currentChipUnit(), roundToChipUnit(bb * (postReg ? rf(.8, 2) : rf(.6, 1.5)))));
     transferChips(payer, contestants[wi], amt);
   }
   const busted = seated.filter(p => p.stack === 0);
@@ -9272,13 +9266,16 @@ function backgroundHand(table){
     }
     seated.forEach(pl => { pl.inHand = false; });
   }
-  // a background hand takes about as long as a hero-table hand
-  // at every level: the old level factor stretched late hands
-  // to 5-9 minutes, so other tables barely played while the
-  // blinds rose and short stacks lingered for levels
+  // a background hand takes about as long as a hero-table hand,
+  // and a shorter-handed table plays faster: fewer players to
+  // act, and the blinds and BB ante come round sooner, which
+  // is part of why a 6-handed field busts faster than a
+  // 7-handed one
+  const paceBySize = {2:.62, 3:.72, 4:.82, 5:.9, 6:.97, 7:1.04};
   table.nextHandAt = vnow() + 4000
-    + rf(100000, 230000) * (1 + Math.min(S.level, 10) * 0.025)
-    + (busted.length ? rf(30000, 70000) : 0);
+    + rf(90000, 205000) * (1 + Math.min(S.level, 6) * 0.02)
+      * (paceBySize[seated.length] || 1) * (postReg ? .82 : 1)
+    + (busted.length ? rf(20000, 45000) : 0);
   if (table.id === S.heroTableId) renderSeats(); // hero watching this table
 }
 
@@ -9957,6 +9954,13 @@ function tickInner(){
     beginCatchUp({real:lastTickReal, v:lastTickV});
     return;
   }
+  // hand-for-hand: the tournament clock is stopped. Push the
+  // level end forward by exactly the time since the last tick,
+  // so the time left only moves when finishH4hRound deducts
+  // 2 minutes for a completed hand.
+  if (S.handForHand && S.started && !S.preStart && !S.ftPhoto &&
+      !S.onBreak && !S.pendingBreak && lastTickV)
+    S.levelEndAt += Math.max(0, vnow() - lastTickV);
   lastTickReal = nowReal; lastTickV = vnow();
   if (S.preStart){ renderStatus(); renderPot(); return; }
   if (S.ftPhoto){ renderStatus(); return; } // clock stopped, game paused
@@ -10111,6 +10115,11 @@ async function doBreak(){
    done, so busts land at the same moment on both tables. If the
    hero's table finishes first, it waits with the hand-for-hand
    message. Everyone plays much tighter meanwhile (bubbleTight).
+   The tournament clock is stopped for the whole hand-for-hand
+   period and advanced exactly 2 minutes each time a hand
+   finishes on all tables, live-style: the level time left
+   only moves in those 2-minute steps, never with the real
+   time a hand happens to take.
    When a bust leaves 7, the FT is set: seats are drawn by the
    normal table-break consolidation, then a 30-minute photo break
    runs with the tournament clock stopped and the FT line-up and
@@ -10123,21 +10132,29 @@ function ftBubbleReached(){
 }
 async function announceHandForHand(){
   S.handForHand = true; S.h4hAnnounced = true; S.h4hRound = 0;
-  log("残り8名。ファイナルテーブル（7名）までハンドフォーハンドを行います。", "sys");
+  log("残り8名。ファイナルテーブル（7名）までハンドフォーハンドを行います。" +
+    "クロックは停止し、1ハンド終わるごとにタイマーが2分進みます。", "sys");
   setPhase("ハンドフォーハンド開始（残り8名）");
   setWaitMsg("ハンドフォーハンド",
-    "全卓が1ハンドごとに同期します。ファイナルテーブルは7名です。");
+    "全卓が1ハンドごとに同期します。クロックは停止し、1ハンド終わるごとにタイマーが2分進みます。ファイナルテーブルは7名です。");
   renderSeats(); renderStatus();
   await sleep(rf(5000, 8000));
 }
 function beginH4hRound(){
   S.h4hRound++;
+  S.h4hDeducted = false; // one 2-minute advance per finished hand
   S.h4hBB = curBlinds()[1]; // both tables play this hand at these blinds
   // the other table's 4-handed hand duration; resolved in finishH4hRound
   S.h4hOtherEndAt = vnow() + rf(150000, 330000);
   log("ハンドフォーハンド " + S.h4hRound + "ハンド目（残り" + remaining() + "名）。", "sys");
 }
 async function finishH4hRound(){
+  if (S.h4hFinishing) return; // never resolve one hand twice
+  S.h4hFinishing = true;
+  try { await finishH4hRoundInner(); }
+  finally { S.h4hFinishing = false; }
+}
+async function finishH4hRoundInner(){
   // wait for the slower table, then resolve the other table's hand
   if (vnow() < S.h4hOtherEndAt && !S.ended){
     setPhase("ハンドフォーハンド：他卓の終了を待っています");
@@ -10156,6 +10173,17 @@ async function finishH4hRound(){
     && t.seats.length >= 2);
   if (other) backgroundHand(other); // busts land now, together with ours
   S.h4hOtherEndAt = 0;
+  // the hand has finished on all tables: advance the stopped
+  // clock by exactly 2 minutes (tick() then rolls the level
+  // over at once if the deduction crossed the boundary, so
+  // the next hand is dealt at the new blinds)
+  if (!S.onBreak && !S.pendingBreak && !S.h4hDeducted){
+    S.h4hDeducted = true;
+    S.levelEndAt -= 2 * 60000;
+    log("ハンドフォーハンド終了：タイマーを2分進めました（Lv" + S.level +
+      " 残り" + clockStr(Math.max(0, S.levelEndAt - vnow())) + "）。", "sys");
+    if (S.levelEndAt <= vnow()) tick();
+  }
   renderSeats(); renderStatus();
 }
 async function runFinalTablePhoto(){
@@ -10356,7 +10384,7 @@ async function mainLoopInner(){
     if (S.balancePending || heroWaitUntilFor(activeTransits()) > vnow() ||
         tableById(S.heroTableId).seats.length < 2 ||
         waitingTables().some(t => waitingResolutionDue(t)) || imbalanceDue() ||
-        planEarlyOpenTable() || tablePackingDue())
+        planOpenTable() || tablePackingDue())
       await balanceTables();
     if (S.ended) return;
     // Colour-up between hands when there is no break in between:
@@ -10515,11 +10543,11 @@ function finish(reason, rank){
 }
 
 /* ---------- start / seat-out ---------- */
-/* Starting table sizes for a 5-12 player field, 6-handed ideal
-   and never a table of 4 or fewer: 5=5, 6=6, 7=7, 10=5/5,
-   11=6/5, 12=6/6. For 8-9 no even split exists without a
-   4-handed table, so the second group is a waiting table
-   (7+1 / 7+2) that evens to 5/5 once 10 are seated. */
+/* Starting table sizes. The tournament starts with 5-12
+   players; the split is 6max-best and never makes a table of
+   4 or fewer. For 8-9 no even split exists without a 4-handed
+   table, so the second group is a waiting table (7+1 / 7+2)
+   that evens to 5/5 once 10 are seated. */
 function initialGroupSizes(n){
   if (n === 8 || n === 9) return [TABLE_MAX, n - TABLE_MAX];
   const nTables = Math.max(1, Math.ceil(n / TABLE_MAX));
@@ -10532,9 +10560,9 @@ function startTournament(){
   const fieldCenter = parseInt(document.querySelector('input[name="field"]:checked').value, 10);
   S.fieldRange = {min:fieldCenter - 5, max:fieldCenter + 5, label:fieldCenter + "前後", center:fieldCenter};
   makePlayers();
-  // Start with 5-12 players regardless of the selected final
-  // total, then grow front-loaded to a final total drawn inside
-  // the selected range (inner band, not the edges).
+  // Start with 5-12 players, whatever the final field size,
+  // then grow along the entry curve to a final total drawn
+  // inside the selected range.
   S.initialCount = ri(5, 12);
   S.entryTarget = ri(fieldCenter - 5, fieldCenter + 5);
   S.totalEntries = S.initialCount;
@@ -10559,9 +10587,10 @@ function startTournament(){
   const starters = [hero(), ...S.players.slice(1, S.initialCount)];
   starters.forEach(p => { p.entered = true; p.alive = true; giveStartingChips(p); });
   const rivalIds = shuffleArr(starters.slice(1).map(p => p.id));
-  // 6-handed ideal from the start (initialGroupSizes): 5-7 on one
-  // table, 10-12 evenly over two, and 8-9 as a 7-handed table
-  // plus a waiting table that evens to 5/5 at 10 seated.
+  // 5-7 start at one table and entries fill toward 6; the 8th
+  // and 9th wait at a new table, and at 10 the tables even to
+  // 5/5; 10-12 start split across two tables (seatPlayer /
+  // planOpenTable handle the growth from there).
   const groupSizes = initialGroupSizes(S.initialCount);
   const nTables = groupSizes.length;
   const seatGroups = groupSizes.map(() => []);
@@ -10818,7 +10847,7 @@ if (TEST){
     posLabels:Object.fromEntries(S.players.filter(pl => pl.alive)
       .map(pl => [pl.id, pl.posLabel])),
     startedDiff:startedDiff(), balanceTargetDiff:balanceTargetDiff(),
-    earlyShortTablePhase:earlyShortTablePhase(), peakFillPhase:peakFillPhase(),
+    sixMaxBestPhase:sixMaxBestPhase(), earlyShortTablePhase:sixMaxBestPhase(), peakFillPhase:false,
     tablePackingDue:tablePackingDue(),
     desiredTables:desiredTableCount(seatedTotal() + pendingSeatCount()),
     heroTableSize:(()=>{const t=tableById(S.heroTableId); return t ? t.seats.length : 0;})(),
@@ -11399,7 +11428,7 @@ if (TEST){
       renderSeats(); renderStatus();
       return {destId:null, deferred:true, tables:S.tables.map(t => t.seats.length),
         started:S.tables.map(t => t.started), remaining:remaining(),
-        earlyShortTablePhase:earlyShortTablePhase()};
+        sixMaxBestPhase:sixMaxBestPhase()};
     }
     const proc = queueSeatProcedure(p, dest);
     renderSeats(); renderStatus();
@@ -12117,7 +12146,7 @@ if (TEST){
     return {tables:S.tables.map(t => t.seats.length),
       started:S.tables.map(t => t.started),
       pendingSeats:pendingSeatCount(), remaining:remaining(),
-      earlyShortTablePhase:earlyShortTablePhase(),
+      sixMaxBestPhase:sixMaxBestPhase(),
       clockRemain:$("ckRemain").textContent};
   };
   window.__moverOrderSample = () => {
