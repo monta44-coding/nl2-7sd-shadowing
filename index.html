@@ -15,6 +15,8 @@
 <link rel="apple-touch-icon" href="apple-touch-icon-blue.png">
 <meta name="apple-mobile-web-app-title" content="大型2-7SD練習">
 <meta name="application-name" content="大型2-7SD練習">
+<meta name="apple-mobile-web-app-title" content="大型2-7SD練習">
+<meta name="application-name" content="大型2-7SD練習">
 <script>
 /* restore the colour theme before first paint (the choice is a
    display preference kept on this device; see applyTheme).
@@ -340,6 +342,21 @@ try{
   .ck-level{display:flex;align-items:baseline;gap:6px;white-space:nowrap}
   #ckLevel{font-size:12px;font-weight:800;letter-spacing:.08em;color:var(--gold2)}
   #ckClock{font-size:clamp(20px,5.8vw,26px);font-weight:800;line-height:1;letter-spacing:.02em}
+  /* tournament clock stopped (hand-for-hand / FT photo break):
+     a white-framed PAUSED blinks over the time display, hiding
+     it while lit and revealing it between blinks. The wrap keeps
+     a minimum width so the frame fits even a single-digit time
+     ("8:32") without shifting the rest of the bar. */
+  .ck-clock-wrap{position:relative;display:inline-block;min-width:64px;text-align:center}
+  #ckPaused{position:absolute;inset:-3px -5px;display:flex;align-items:center;justify-content:center;
+    border:2px solid #fff;border-radius:5px;background:rgba(8,18,38,.8);color:#fff;
+    font-size:12.5px;font-weight:800;letter-spacing:.14em;padding-left:.14em;line-height:1;
+    pointer-events:none;animation:ckPausedBlink 1.2s steps(1,end) infinite}
+  #ckPaused[hidden]{display:none}
+  @keyframes ckPausedBlink{0%,58%{opacity:1}59%,100%{opacity:0}}
+  @media (prefers-reduced-motion:reduce){
+    #ckPaused{animation:none}
+  }
   .ck-blinds{flex:1;text-align:center;min-width:0}
   #ckBlinds{font-size:clamp(14px,4.35vw,20px);font-weight:800;line-height:1.1;white-space:nowrap}
   #ckAnte{font-size:10.5px;color:var(--deeplabel);font-weight:700;letter-spacing:.04em;white-space:nowrap}
@@ -958,7 +975,7 @@ try{
 
 <div id="statusBar" hidden aria-label="トーナメントクロック">
   <div class="ck-main">
-    <div class="ck-level"><span id="ckLevel">LEVEL 1</span><span id="ckClock" class="num">--:--</span></div>
+    <div class="ck-level"><span id="ckLevel">LEVEL 1</span><span class="ck-clock-wrap"><span id="ckClock" class="num">--:--</span><span id="ckPaused" hidden>PAUSED</span></span></div>
     <div class="ck-blinds"><div id="ckBlinds" class="num">-</div><div id="ckAnte">-</div></div>
     <button id="awayBtn" type="button" aria-pressed="false">離席</button>
     <button id="seatOutBtn" type="button">シートアウト</button>
@@ -1023,7 +1040,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-30-nine-left-two-tables</p>
+    <p class="build-tag">build 2026-12-30-paused-clock-overlay</p>
 
   </section>
 
@@ -4792,6 +4809,14 @@ function renderStatus(){
     const bi = breakInMs();
     $("ckBreak").textContent = bi < 0 ? "予定なし" : remainStr(bi);
   }
+  // PAUSED overlay: shown whenever the tournament clock itself is
+  // stopped -- hand-for-hand (the level time only moves 2 minutes
+  // per finished hand) and the FT photo break. Breaks and the
+  // pre-start countdown keep their own moving countdowns, so no
+  // PAUSED there even if hand-for-hand is still flagged.
+  const clockPaused = S.ftPhoto ||
+    (S.handForHand && !S.preStart && !S.onBreak && !S.pendingBreak);
+  $("ckPaused").hidden = !clockPaused;
   const rem = remaining();
   const avg = rem ? Math.round((totalChips() + S.pot) / rem) : 0;
   // Table sizes follow the physical seats, in sync with the move:
@@ -11495,6 +11520,7 @@ if (TEST){
     heroPos:hero().posLabel, heroTableId:S.heroTableId,
     heroSeatNo:hero().seatNo || 0, announcedLevel:S.announcedLevel,
     clock:{level:$("ckLevel").textContent, clock:$("ckClock").textContent,
+      paused:!$("ckPaused").hidden,
       blinds:$("ckBlinds").textContent, ante:$("ckAnte").textContent,
       next:$("ckNext").textContent, remain:$("ckRemain").textContent,
       avg:$("ckAvg").textContent, reg:$("ckReg").textContent, breakIn:$("ckBreak").textContent},
