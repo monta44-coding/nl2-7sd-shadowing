@@ -1038,7 +1038,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-30-h4h-other-table-pace</p>
+    <p class="build-tag">build 2026-12-30-uncalled-return-big-chip-h4h-showdown</p>
 
   </section>
 
@@ -1611,6 +1611,13 @@ const S = {
   // final-table bubble: hand-for-hand at 8 left (FT is 7), then a
   // 30-minute photo break with the tournament clock stopped
   handForHand:false, h4hRound:0, h4hOtherEndAt:0, h4hBB:0, h4hAnnounced:false,
+  // other table's hand-for-hand plan for this round: whether an
+  // all-in call happens there, when that table reaches the
+  // point just before showdown (held there), and how long its
+  // showdown/award then takes once released
+  h4hOtherAllInCall:false, h4hOtherReadyAt:0, h4hOtherAwardMs:0,
+  h4hOtherPlanPending:false, h4hHeroShowdownHeld:false,
+  h4hShowdownReleasedAt:0,
   ftPending:false, finalTable:false, ftPhoto:false, ftPhotoEndAt:0, ftPlayers:[]
 };
 const hero = () => S.players[0];
@@ -2210,14 +2217,14 @@ function colorUpDenomForPlayers(players, denom){
 }
 /* Introducing the red 25,000: a colour-up of its own, not a
    removal -- the yellow 5,000 stays in play. It is due once the
-   blinds have advanced to BB 10,000 (Lv16 in the 25-minute
-   structure, Lv13 in the 20-minute one) and stacks have grown
+   blinds have advanced to BB 20,000 (Lv19 in the 25-minute
+   structure, Lv15 in the 20-minute one) and stacks have grown
    bulky enough that somebody is sitting on ten or more yellow
    chips; before that the red chip does not exist at the table,
    however big a single stack gets. The exchange itself keeps
    5-9 yellows per player for betting granularity and turns the
    rest into reds, five yellows at a time, exactly. */
-const BIG_CHIP_BB = 10000, BIG_CHIP_MIN_YELLOW = 10;
+const BIG_CHIP_BB = 20000, BIG_CHIP_MIN_YELLOW = 10;
 function bigChipIntroductionDue(players){
   if (S.chip25000Introduced || !S.struct) return false;
   if (curBlinds()[1] < BIG_CHIP_BB) return false;
@@ -3654,10 +3661,14 @@ const liveContribOf = p => Math.max(0, (p.contrib || 0) - deadContribOf(p));
    Unequal contributions from folded players (a folded blind, a
    folded call) and the dead ante are accounting layers inside
    the main pot, never side pots: heads-up against an all-in
-   there is one pot, however uneven the folded money was, and
-   any uncalled excess over the all-in is labelled 返却, not a
-   side pot. Consecutive layers the same live players contest
-   are merged into the one pot they really are. */
+   there is one pot, however uneven the folded money was. An
+   uncalled excess over an all-in is not a pot layer at all:
+   the dealer hands it straight back to the bettor when action
+   closes (returnUncalledExcess), before the draw pre-draw and
+   before showdown post-draw, so it never sits in the centre
+   labelled 返却 while the hand plays on. Consecutive layers
+   the same live players contest are merged into the one pot
+   they really are. */
 function potLayerInfo(order){
   const contribs = order.filter(p => liveContribOf(p) > 0)
     .map(p => ({p, amt:liveContribOf(p)}));
@@ -3697,6 +3708,28 @@ function potLayerInfo(order){
   return merged;
 }
 const potLayerAmounts = order => potLayerInfo(order).map(l => l.amt);
+/* The uncalled excess at the close of a betting round: the slice
+   of the deepest live contribution that nobody else -- live or
+   folded -- ever matched. It exists only while at least two
+   hands are still live (a fold-out winner simply collects
+   everything, bet included, as live). The dead ante never
+   counts: liveContribOf strips it, so a BB whose blind is
+   matched owes and is owed nothing for the ante. A folded
+   player who matched the top slice makes it contested money,
+   not an excess, which the second-highest contribution (folded
+   players included) captures exactly. */
+function uncalledExcessInfo(order){
+  const live = order.filter(p => !p.folded && liveContribOf(p) > 0);
+  if (live.length < 2) return null;
+  const contribs = order.filter(p => liveContribOf(p) > 0)
+    .map(p => ({p, amt:liveContribOf(p)}))
+    .sort((a, b) => b.amt - a.amt);
+  const top = contribs[0];
+  if (!top || top.p.folded) return null;
+  const second = contribs.length > 1 ? contribs[1].amt : 0;
+  const amt = top.amt - second;
+  return amt > 0 ? {p:top.p, amt} : null;
+}
 function updatePotLayers(order){
   const live = order.filter(p => !p.folded);
   const anyAllIn = live.some(p => p.stack === 0 && p.contrib > 0);
@@ -3704,12 +3737,28 @@ function updatePotLayers(order){
   const contested = info.filter(l => l.eligible.length >= 2);
   const realSidePot = anyAllIn && live.length > 2 &&
     contested.length >= 2;
-  S.potLayers = (realSidePot &&
-    info.reduce((a, l) => a + l.amt, 0) === S.centerPot)
-    ? info.map(l => l.amt) : null;
-  S.potLayerLabels = S.potLayers ? info.map((l, i) =>
-    l.eligible.length === 1 ? "返却"
-    : i === 0 ? "メイン"
+  // the display split is main/side only: a pending uncalled
+  // excess is already on its way back to the bettor, so it is
+  // trimmed off the top layer (dropping that layer when it was
+  // nothing but the excess) instead of sitting in the centre
+  // as a 返却 pile. A top layer a folded player also paid into
+  // keeps its contested remainder and reads as the side pot it
+  // is. While the return is still being counted/flown the
+  // centre may hold the excess or not, hence both sums.
+  const excess = uncalledExcessInfo(order);
+  const excessAmt = excess ? excess.amt : 0;
+  const display = info.map(l => l.amt);
+  if (excessAmt > 0 && display.length){
+    display[display.length - 1] -= excessAmt;
+    if (display[display.length - 1] <= 0) display.pop();
+  }
+  const displaySum = display.reduce((a, amt) => a + amt, 0);
+  S.potLayers = (realSidePot && display.length > 1 &&
+    (displaySum === S.centerPot ||
+     displaySum === S.centerPot - excessAmt))
+    ? display : null;
+  S.potLayerLabels = S.potLayers ? display.map((amt, i) =>
+    i === 0 ? "メイン"
     : "サイド" + (contested.length > 2 ? i : "")) : null;
   if (S.potLayers){
     // display piles only: the centre pile itself is never broken
@@ -3718,6 +3767,79 @@ function updatePotLayers(order){
     S.potLayerPiles = splitPile(S.centerPile, S.potLayers).piles;
   } else S.potLayerPiles = null;
   return false;
+}
+/* Hand the uncalled excess back the moment action closes, as
+   live: the front bets have just been gathered into the centre
+   (collectFrontChips, change settled there), the dealer counts
+   the excess out of the centre, pushes it back to the bettor's
+   stack and only then does the hand move on -- to the draw
+   declarations pre-draw, to showdown post-draw. The pot, the
+   centre pile and the bettor's contribution all drop by the
+   excess, so the centre shows main + side only and a bettor
+   who was all-in for more than anyone could call has their
+   remainder behind them again (no ALL-IN marker, and they
+   cannot bust on chips nobody called). Stack and pot are
+   credited/debited when the chips land, like an award, so
+   stacks + pot stays conserved at every trace point. */
+async function returnUncalledExcess(order, reason){
+  const excess = uncalledExcessInfo(order);
+  if (!excess || S.centerPot < excess.amt) return 0;
+  const p = excess.p, amt = excess.amt;
+  ensureChipFields(p);
+  const who = p.isHero ? "あなた" : p.name;
+  setPhase("ディーラーが未コール分 " + fmt(amt) + " を" + who +
+    "へ返しています…");
+  setChipLabel(p, "返却 " + fmt(amt), "change");
+  chipTracePush("uncalled-return-start", {playerId:p.id,
+    pos:p.posLabel, amount:amt, reason:reason || "", pot:S.pot,
+    centerBefore:S.centerPot});
+  renderSeats();
+  await sleep(rf(500, 750)); // the dealer counts the excess out
+  if (S.ended){ setChipLabel(p, null); return 0; }
+  const split = splitPile(S.centerPile, [S.centerPot - amt, amt]);
+  if (split.exchanged){
+    // the centre denominations cannot make the excess exactly:
+    // the dealer breaks chips in the centre first, briefly
+    S.stats.chipExchanges++;
+    setCenterChipLabel("両替中");
+    chipTracePush("uncalled-return-exchange", {playerId:p.id,
+      pos:p.posLabel, amount:amt});
+    renderSeats();
+    await sleep(rf(900, 1300));
+    setCenterChipLabel("");
+    if (S.ended){ setChipLabel(p, null); return 0; }
+  }
+  const returnPile = split.piles[1];
+  const from = centerPilePoint(), to = seatStackPoint(p);
+  S.centerPile = split.piles[0];
+  S.centerPot -= amt;
+  S.chipsInFlight += amt;
+  pileAddInto(S.inFlightPile, returnPile);
+  updatePotLayers(order);
+  renderSeats();
+  chipTracePush("uncalled-return-flight", {playerId:p.id,
+    pos:p.posLabel, amount:amt, pile:pileCopy(returnPile),
+    centerAfter:S.centerPot, pot:S.pot});
+  await flyChips(from, to, returnPile, 620);
+  pileAddInto(p.chips, returnPile);
+  p.stack += amt;
+  p.contrib = Math.max(0, (p.contrib || 0) - amt);
+  p.betRound = Math.max(0, (p.betRound || 0) - amt);
+  p.returnAmt = (p.returnAmt || 0) + amt;
+  p.lastAction = "未コール分返却";
+  S.pot -= amt;
+  S.chipsInFlight -= amt;
+  pileSubInto(S.inFlightPile, returnPile);
+  updatePotLayers(order);
+  renderSeats();
+  chipTracePush("uncalled-return-done", {playerId:p.id,
+    pos:p.posLabel, amount:amt, stackAfter:p.stack,
+    contribAfter:p.contrib, centerAfter:S.centerPot, pot:S.pot,
+    layers:S.potLayers ? S.potLayers.slice() : null,
+    layerLabels:S.potLayerLabels ? S.potLayerLabels.slice() : null});
+  await sleep(rf(250, 400));
+  setChipLabel(p, null);
+  return amt;
 }
 function markFrontChips(p){
   // one token per physical push of chips in front of a seat; the
@@ -6594,7 +6716,10 @@ async function awardPot(order, active){
   });
   order.forEach(p => {
     p.winGross = grossById.get(p.id) || 0;
-    p.returnAmt = returnById.get(p.id) || 0;
+    // keep any excess already handed back when action closed;
+    // a returnOnly award layer here is only the fallback for a
+    // hand staged straight into the award
+    p.returnAmt = (p.returnAmt || 0) + (returnById.get(p.id) || 0);
     p.winNet = p.winGross - p.contrib;
     p.winnerFlag = winnerIds.has(p.id);
     p.winAmt = p.winnerFlag ? p.winNet : 0;
@@ -9147,6 +9272,13 @@ async function playHeroHand(){
     if (S.ended) return;
   }
   if (active.length > 1){
+    // an uncalled excess over a short all-in call comes straight
+    // back to the bettor now, before the draw declarations: the
+    // centre is left holding main (+ side) only
+    await returnUncalledExcess(order, "pre-draw-closed");
+    if (S.ended) return;
+  }
+  if (active.length > 1){
     // Two stages, exactly like live: everyone declares from the
     // seat left of the button (SB side; heads-up the BB, with the
     // BTN/SB last) with discards pushed forward, then the dealer
@@ -9197,11 +9329,25 @@ async function playHeroHand(){
     await bettingRound(order, firstPost, "post", 0, bb, 0);
     if (S.ended) return;
     active = order.filter(p => !p.folded);
+    if (active.length > 1 && uncalledExcessInfo(order)){
+      // a post-draw bet only partly called by a short all-in:
+      // the dealer gathers the front bets, counts the pot and
+      // hands the uncalled excess back before showdown, exactly
+      // as pre-draw -- it never reaches the award as a 返却 layer
+      setPhase("ディーラーがベットをポットへ集めています…");
+      if (order.some(p => (p.frontChips || 0) > 0))
+        await collectFrontChips(order, "post-draw-closed");
+      if (S.ended) return;
+      await returnUncalledExcess(order, "post-draw-closed");
+      if (S.ended) return;
+      active = order.filter(p => !p.folded);
     }
-    // Post-draw front bets stay in front of their seats. They are
-    // awarded directly from there (winner's own bet returns to
-    // their stack); awardPot only gathers them into the centre
-    // when a real side pot has to be counted and built.
+    }
+    // Otherwise post-draw front bets stay in front of their
+    // seats. They are awarded directly from there (winner's own
+    // bet returns to their stack); awardPot only gathers them
+    // into the centre when a real side pot has to be counted
+    // and built.
   }
 
   // award: showdown first, then chips move straight to the winner(s)
@@ -9211,6 +9357,11 @@ async function playHeroHand(){
     await sleep(rf(700, 1000)); if (S.ended) return;
     await awardPot(order, active);
   } else {
+    // hand-for-hand with an all-in call: stop just before
+    // showdown, cards face down, until the floor releases it
+    // (other table finished, or both tables show down together)
+    await holdH4hShowdownIfAllIn(active);
+    if (S.ended) return;
     setPhase("ショーダウン：ディーラーがハンドを確認しています…");
     active.forEach(p => { p.showCards = true; });
     updatePotLayers(order);
@@ -9754,6 +9905,23 @@ function backgroundHand(table){
   // a short stack gambling for a re-entry is more likely to be in the pot
   const gambler = seated.find(pl => gambleIntensity(pl) > 0.3 && !contestants.includes(pl));
   if (gambler && rnd() < 0.6) contestants[contestants.length - 1] = gambler;
+  // Hand-for-hand other table: whether an all-in call happened
+  // there was decided when the round was dealt (beginH4hRound),
+  // because the hero table's showdown hold is released by it.
+  // The abstract hand resolved here must match that plan --
+  // an all-in call that was held for simultaneous showdown
+  // really has a shortest stack all-in and called, and a hand
+  // that simply finished really has nobody all-in at showdown.
+  const h4hPlan = (S.handForHand && table.id !== S.heroTableId &&
+    S.h4hOtherPlanPending) ? {allInCall:S.h4hOtherAllInCall} : null;
+  if (h4hPlan){
+    S.h4hOtherPlanPending = false; // consumed by this hand only
+    if (h4hPlan.allInCall && contestants.length >= 2){
+      const shortest = seated.slice().sort((a, b) => a.stack - b.stack)[0];
+      if (!contestants.includes(shortest))
+        contestants[contestants.length - 1] = shortest;
+    }
+  }
   const commits = contestants.map(p => {
     const stackBB = p.stack / bb;
     const q = persOf(p);
@@ -9787,6 +9955,28 @@ function backgroundHand(table){
     if (c >= p.stack) c = p.stack; // all-in exact
     return clamp(c, Math.min(p.stack, bb), p.stack);
   });
+  if (h4hPlan && contestants.length >= 2){
+    if (h4hPlan.allInCall){
+      // shortest contestant all-in, deepest contestant calls it
+      let ai = 0, ci = 0;
+      contestants.forEach((p, i) => {
+        if (p.stack < contestants[ai].stack) ai = i;
+        if (p.stack > contestants[ci].stack) ci = i;
+      });
+      if (ci === ai) ci = contestants.findIndex((p, i) => i !== ai);
+      commits[ai] = contestants[ai].stack;
+      commits[ci] = Math.max(commits[ci],
+        Math.min(contestants[ci].stack, contestants[ai].stack));
+    } else {
+      // no all-in call this hand: nobody commits their last chip
+      const unit = currentChipUnit();
+      contestants.forEach((p, i) => {
+        if (commits[i] >= p.stack)
+          commits[i] = Math.max(Math.min(p.stack, bb), p.stack - unit);
+        if (commits[i] >= p.stack) commits[i] = Math.max(0, p.stack - unit);
+      });
+    }
+  }
   // winner weighted by skill
   const weights = contestants.map(p => p.skill === "strong" ? 1.35 : p.skill === "mid" ? 1.0 : 0.72);
   let x = rnd() * weights.reduce((a,b) => a + b, 0), wi = 0;
@@ -9828,9 +10018,13 @@ function backgroundHand(table){
   const others = seated.filter(p => !contestants.includes(p));
   if (others.length && rnd() < .9){
     const payer = pick(others);
-    const amt = Math.min(payer.stack,
+    let amt = Math.min(payer.stack,
       Math.max(currentChipUnit(), roundToChipUnit(bb * (postReg ? rf(.8, 2) : rf(.6, 1.5)))));
-    transferChips(payer, contestants[wi], amt);
+    // a hand-for-hand hand with no all-in call busts nobody
+    // through blind attrition either
+    if (h4hPlan && !h4hPlan.allInCall)
+      amt = Math.min(amt, Math.max(0, payer.stack - currentChipUnit()));
+    if (amt > 0) transferChips(payer, contestants[wi], amt);
   }
   const busted = seated.filter(p => p.stack === 0);
   busted.forEach(p => handleBust(p, remaining()));
@@ -10372,6 +10566,9 @@ function applyDebugJump(kind){
   S.levelEndAt = vnow() + levelDurationMs(level) * rf(0.35, 0.85);
   S.onBreak = false; S.pendingBreak = false;
   S.handForHand = false; S.h4hAnnounced = false; S.h4hOtherEndAt = 0;
+  S.h4hOtherAllInCall = false; S.h4hOtherReadyAt = 0;
+  S.h4hOtherAwardMs = 0; S.h4hOtherPlanPending = false;
+  S.h4hHeroShowdownHeld = false; S.h4hShowdownReleasedAt = 0;
   S.ftPhoto = false; $("ftPhoto").hidden = true;
   S.heroAway = false; S.heroAwayHand = false; S.heroButtonWaitHand = false;
   updateAwayUI();
@@ -10753,7 +10950,13 @@ async function doBreak(){
    on its own duration and is only resolved once both tables are
    done, so busts land at the same moment on both tables. If the
    hero's table finishes first, it waits with the hand-for-hand
-   message. Everyone plays much tighter meanwhile (bubbleTight).
+   message. An all-in call on either table is played to the
+   point just before showdown and held there, cards still face
+   down: it is only shown down when the other table has
+   finished, or when the other table has also reached an
+   all-in showdown point, so both tables show down together
+   and neither result is known first. Everyone plays much
+   tighter meanwhile (bubbleTight).
    The tournament clock is stopped for the whole hand-for-hand
    period and advanced exactly 2 minutes each time a hand
    finishes on all tables, live-style: the level time left
@@ -10773,11 +10976,21 @@ async function announceHandForHand(){
   S.handForHand = true; S.h4hAnnounced = true; S.h4hRound = 0;
   log("残り8名。ファイナルテーブル（7名）までハンドフォーハンドを行います。" +
     "クロックは停止し、1ハンド終わるごとにタイマーが2分進みます。", "sys");
-  setPhase("ハンドフォーハンド開始（残り8名）");
-  setWaitMsg("ハンドフォーハンド",
-    "全卓が1ハンドごとに同期します。クロックは停止し、1ハンド終わるごとにタイマーが2分進みます。ファイナルテーブルは7名です。");
-  renderSeats(); renderStatus();
-  await sleep(rf(5000, 8000));
+  // the floor announcement, one line at a time, five seconds
+  // each, clock stopped throughout
+  const lines = [
+    "これからハンド・フォー・ハンドに入ります",
+    "オールインコールが入った場合はこちらの指示が出るまでショウダウンしないでください",
+    "1ハンド終了するたびに、タイマーを2分進めます",
+    "それでは再開してください"
+  ];
+  for (const line of lines){
+    setPhase(line);
+    setWaitMsg(line, "");
+    renderSeats(); renderStatus();
+    await sleep(5000);
+    if (S.ended) return;
+  }
 }
 function beginH4hRound(){
   S.h4hRound++;
@@ -10793,10 +11006,96 @@ function beginH4hRound(){
   // the old uniform 2:30-5:30 (mean 4:00) made the other table
   // feel far slower than any real 4-handed hand.
   const roll = rnd();
-  S.h4hOtherEndAt = vnow() + (roll < .15 ? rf(60000, 95000)
+  const otherDuration = roll < .15 ? rf(60000, 95000)
     : roll < .87 ? rf(105000, 195000)
-    : rf(205000, 295000));
+    : rf(205000, 295000);
+  S.h4hOtherEndAt = vnow() + otherDuration;
+  // Does the other table get an all-in call this hand? Decided
+  // now, when both tables are dealt, because it releases the
+  // hero table's showdown hold (holdH4hShowdownIfAllIn) and
+  // the abstract other hand must match it when it resolves
+  // (backgroundHand). Bubble-tight 4-handed play makes it
+  // uncommon unless a short stack is sitting there: the
+  // shortest stack at that table, in BB, sets the chance.
+  const other = S.tables.find(t => t.id !== S.heroTableId && t.started
+    && t.seats.length >= 2);
+  const otherStacks = other ? other.seats
+    .map(id => S.players[id]).filter(pl => pl && pl.alive && pl.stack > 0)
+    .map(pl => pl.stack) : [];
+  const shortestBB = otherStacks.length && S.h4hBB
+    ? Math.min(...otherStacks) / S.h4hBB : 99;
+  const allInChance = shortestBB <= 5 ? .22
+    : shortestBB <= 8 ? .18
+    : shortestBB <= 12 ? .14
+    : shortestBB <= 16 ? .11
+    : shortestBB <= 22 ? .07
+    : shortestBB <= 32 ? .04 : .025;
+  S.h4hOtherAllInCall = otherStacks.length >= 2 && rnd() < allInChance;
+  S.h4hOtherPlanPending = otherStacks.length >= 2;
+  S.h4hHeroShowdownHeld = false;
+  S.h4hShowdownReleasedAt = 0;
+  if (S.h4hOtherAllInCall){
+    // that table plays to just before showdown, then holds:
+    // ready part-way through its natural duration, with the
+    // rest of the duration being its showdown and award once
+    // the floor releases both tables together
+    const readyFrac = rf(.58, .82);
+    S.h4hOtherReadyAt = vnow() + otherDuration * readyFrac;
+    S.h4hOtherAwardMs = otherDuration * (1 - readyFrac);
+  } else {
+    S.h4hOtherReadyAt = 0;
+    S.h4hOtherAwardMs = 0;
+  }
   log("ハンドフォーハンド " + S.h4hRound + "ハンド目（残り" + remaining() + "名）。", "sys");
+}
+/* All-in call at the hero's table during hand-for-hand: the
+   hand has been played to the point just before showdown
+   (draw done, betting closed, uncalled excess already handed
+   back) and stops there, cards still face down, until the
+   floor releases it -- when the other table's hand has
+   finished, or when the other table has also reached its
+   all-in showdown point, in which case both tables show down
+   at the same moment. Neither table's result is known first.
+   The clock stays stopped throughout, as for the whole of
+   hand-for-hand. */
+async function holdH4hShowdownIfAllIn(active){
+  if (!S.handForHand || remaining() !== FT_SIZE + 1) return false;
+  if (!active || active.length < 2) return false;
+  if (!active.some(p => p.stack === 0 && p.contrib > 0)) return false;
+  S.h4hHeroShowdownHeld = true;
+  S.preActionWindow = false; S.postDrawWindow = false;
+  S.drawDeclareWindow = false; S.bettingPhase = null;
+  clearPreActions();
+  active.forEach(p => { p.showCards = false; });
+  log("ハンドフォーハンド：オールインコール。ショウダウン直前で停止し、" +
+    "フロアの指示を待ちます。", "sys");
+  setPhase("ハンドフォーハンド：オールインコールが入りました");
+  setWaitMsg("オールインコールが入りました",
+    "ショウダウン直前で止めています。こちらの指示が出るまでショウダウンしないでください。他卓の終了を待っています。");
+  renderSeats(); renderHeroCards(false); renderStatus();
+  const releaseAt = S.h4hOtherAllInCall
+    ? Math.max(vnow(), S.h4hOtherReadyAt || 0)
+    : Math.max(vnow(), S.h4hOtherEndAt || 0);
+  while (!S.ended && !S.debugJumpPending && vnow() < releaseAt)
+    await sleep(Math.min(500, releaseAt - vnow()));
+  S.h4hHeroShowdownHeld = false;
+  if (S.ended || S.debugJumpPending) return true;
+  S.h4hShowdownReleasedAt = vnow();
+  if (S.h4hOtherAllInCall)
+    // the other table shows down at this same moment; its
+    // award runs from now, so the round cannot finish (and
+    // the next hand cannot be dealt) before that has elapsed
+    S.h4hOtherEndAt = Math.max(S.h4hOtherEndAt,
+      S.h4hShowdownReleasedAt + (S.h4hOtherAwardMs || 0));
+  const instruction = "それではショウダウンをお願いします";
+  log("ハンドフォーハンド：" + instruction + "。", "sys");
+  setPhase(instruction);
+  setWaitMsg(instruction, S.h4hOtherAllInCall
+    ? "他卓もオールインコールでショウダウン直前まで進みました。両卓同時にショウダウンします。"
+    : "他卓のハンドが終了しました。ショウダウンします。");
+  renderSeats(); renderStatus();
+  await sleep(1000);
+  return true;
 }
 async function finishH4hRound(){
   if (S.h4hFinishing) return; // never resolve one hand twice
@@ -10805,16 +11104,38 @@ async function finishH4hRound(){
   finally { S.h4hFinishing = false; }
 }
 async function finishH4hRoundInner(){
+  // The other table had an all-in call and reached its
+  // showdown point while our hand was still running (without
+  // an all-in hold of our own releasing it): it has been held
+  // there, so its showdown and award only run from the moment
+  // our hand finished, and the round ends that much later.
+  if (S.h4hOtherAllInCall && !S.h4hShowdownReleasedAt &&
+      S.h4hOtherReadyAt && vnow() >= S.h4hOtherReadyAt){
+    S.h4hShowdownReleasedAt = vnow();
+    S.h4hOtherEndAt = Math.max(S.h4hOtherEndAt,
+      vnow() + (S.h4hOtherAwardMs || 0));
+    log("ハンドフォーハンド：他卓のオールインコールをショウダウンします。", "sys");
+  }
   // wait for the slower table, then resolve the other table's hand
   if (vnow() < S.h4hOtherEndAt && !S.ended){
-    setPhase("ハンドフォーハンド：他卓の終了を待っています");
-    // no countdown: live, nobody knows how long the other
-    // table's hand will take
-    setWaitMsg("ハンドフォーハンド：他卓の終了を待っています",
-      "他卓のハンドが終わるまで次のハンドは始まりません。");
-    renderSeats(); renderStatus();
+    const waitMsg = () => {
+      setPhase("ハンドフォーハンド：他卓の終了を待っています");
+      // no countdown: live, nobody knows how long the other
+      // table's hand will take. An all-in at the other table
+      // is only named once that table has reached its
+      // showdown point -- never before it happens.
+      setWaitMsg("ハンドフォーハンド：他卓の終了を待っています",
+        (S.h4hOtherAllInCall && S.h4hOtherReadyAt &&
+         vnow() >= S.h4hOtherReadyAt)
+          ? "他卓はオールインコールでショウダウンしています。両卓そろうまで次のハンドは始まりません。"
+          : "他卓のハンドが終わるまで次のハンドは始まりません。");
+      renderSeats(); renderStatus();
+    };
+    waitMsg();
     while (!S.ended && !S.debugJumpPending && vnow() < S.h4hOtherEndAt){
       await sleep(Math.min(1000, S.h4hOtherEndAt - vnow()));
+      if (!S.ended && !S.debugJumpPending &&
+          vnow() < S.h4hOtherEndAt) waitMsg();
     }
   }
   if (S.ended || S.debugJumpPending) return;
@@ -10822,6 +11143,8 @@ async function finishH4hRoundInner(){
     && t.seats.length >= 2);
   if (other) backgroundHand(other); // busts land now, together with ours
   S.h4hOtherEndAt = 0;
+  S.h4hOtherAllInCall = false; S.h4hOtherReadyAt = 0;
+  S.h4hOtherAwardMs = 0; S.h4hOtherPlanPending = false;
   // the hand has finished on all tables: advance the stopped
   // clock by exactly 2 minutes (tick() then rolls the level
   // over at once if the deduction crossed the boundary, so
@@ -10834,6 +11157,17 @@ async function finishH4hRoundInner(){
     if (S.levelEndAt <= vnow()) tick();
   }
   renderSeats(); renderStatus();
+  // both tables are done: the floor releases the next hand.
+  // (A bust down to 7 goes to the FT procedure instead, with
+  // no resume announcement.)
+  if (!S.ended && !S.debugJumpPending && hero().alive &&
+      remaining() === FT_SIZE + 1){
+    setPhase("それでは再開してください");
+    setWaitMsg("それでは再開してください",
+      "両卓そろいました。次のハンドを再開します。");
+    renderSeats(); renderStatus();
+    await sleep(3000);
+  }
 }
 async function runFinalTablePhoto(){
   // Seat draw first: consolidate to one table and wait until every
@@ -11242,6 +11576,9 @@ function startTournament(){
   clearPreActions();
   S.handForHand = false; S.h4hRound = 0; S.h4hOtherEndAt = 0; S.h4hBB = 0;
   S.h4hAnnounced = false; S.ftPending = false; S.finalTable = false;
+  S.h4hOtherAllInCall = false; S.h4hOtherReadyAt = 0;
+  S.h4hOtherAwardMs = 0; S.h4hOtherPlanPending = false;
+  S.h4hHeroShowdownHeld = false; S.h4hShowdownReleasedAt = 0;
   S.ftPhoto = false; S.ftPhotoEndAt = 0; S.ftPlayers = [];
   $("ftPhoto").hidden = true;
   const starters = [hero(), ...S.players.slice(1, S.initialCount)];
@@ -11623,6 +11960,11 @@ if (TEST){
     logVisible: !!document.getElementById("log"),
     handForHand:S.handForHand, h4hRound:S.h4hRound,
     h4hOtherEndInMs:Math.max(0, Math.round(S.h4hOtherEndAt - vnow())),
+    h4hOtherAllInCall:!!S.h4hOtherAllInCall,
+    h4hOtherReadyInMs:S.h4hOtherReadyAt
+      ? Math.max(0, Math.round(S.h4hOtherReadyAt - vnow())) : null,
+    h4hHeroShowdownHeld:!!S.h4hHeroShowdownHeld,
+    h4hShowdownReleased:!!S.h4hShowdownReleasedAt,
     ftPending:S.ftPending, finalTable:S.finalTable, ftPhoto:S.ftPhoto,
     ftPhotoRemainMs:Math.max(0, Math.round(S.ftPhotoEndAt - vnow())),
     ftPlayers:S.ftPlayers.slice(),
@@ -13297,7 +13639,9 @@ if (TEST){
         showdown:{500:2, 100:5}, bbWalk:{100:3},
         split:{500:3, 100:6}, unequal:{500:3, 100:6},
         side:{500:3, 100:6}, unmatched:{500:3, 100:6},
-        checkCheck:{500:3}, allInExcess:{500:3}};
+        checkCheck:{500:3}, allInExcess:{500:3},
+        uncalled3way:{100:3}, uncalledHu:{100:3},
+        uncalledPost:{500:3}};
       if (centerPiles[kind]) S.centerPile = pileCopy(centerPiles[kind]);
       order.forEach(pl => {
         if (pl.frontChips === 600) pl.frontPile = {500:1, 100:1};
@@ -13580,6 +13924,80 @@ if (TEST){
       renderSeats();
       stagePiles(); chipTracePush("staged", {kind});
       await awardPot(order, active);
+    } else if (kind === "uncalled3way" || kind === "uncalledHu" ||
+        kind === "uncalledPost"){
+      // Uncalled excess handed back when action closes, never
+      // left in the centre as a 返却 layer. 3way: all-ins of
+      // 2,000 / 5,000 / 9,000 plus folded blinds and the dead
+      // ante -- main 6,600, side 6,000, excess 4,000 back to the
+      // deepest all-in before the draw, pot 16,600 -> 12,600.
+      // HU: 2,000 all-in called by a 5,000 all-in -- excess
+      // 3,000 back, one pot of 4,600. Post: BB bets 1,200, SB
+      // calls all-in for 600 -- excess 600 back before showdown,
+      // then the SB wins the 2,700 pot that remains.
+      if (kind === "uncalled3way"){
+        foldOthers([2, 3, 4, 5, 6]);
+        order[0].stack = 104000; // short stacks started short
+        stage(2, {stack:0, contrib:2000, betRound:2000, frontChips:2000,
+          lastAction:"オールイン", cards:low7.slice()});
+        stage(3, {stack:0, contrib:5000, betRound:5000, frontChips:5000,
+          lastAction:"オールイン", cards:low8.slice()});
+        stage(4, {stack:0, contrib:9000, betRound:9000, frontChips:9000,
+          lastAction:"オールイン", cards:low9.slice()});
+        stage(5, {stack:29900, contrib:100, betRound:100, frontChips:100,
+          folded:true, visHeld:0, lastAction:"フォールド"});
+        stage(6, {stack:29500, contrib:500, deadContrib:300, betRound:200,
+          frontChips:200, folded:true, visHeld:0, lastAction:"フォールド"});
+        S.centerPot = 300; S.pot = 16600;
+        active = [order[2], order[3], order[4]];
+      } else if (kind === "uncalledHu"){
+        foldOthers([2, 3, 5, 6]);
+        order[0].stack = 83000; // short stacks started short
+        stage(2, {stack:0, contrib:2000, betRound:2000, frontChips:2000,
+          lastAction:"オールイン", cards:low7.slice()});
+        stage(3, {stack:0, contrib:5000, betRound:5000, frontChips:5000,
+          lastAction:"オールイン", cards:low8.slice()});
+        stage(5, {stack:29900, contrib:100, betRound:100, frontChips:100,
+          folded:true, visHeld:0, lastAction:"フォールド"});
+        stage(6, {stack:29500, contrib:500, deadContrib:300, betRound:200,
+          frontChips:200, folded:true, visHeld:0, lastAction:"フォールド"});
+        S.centerPot = 300; S.pot = 7600;
+        active = [order[2], order[3]];
+      } else {
+        foldOthers([5, 6]);
+        order[0].stack = 58800; // short stack started the hand short
+        stage(6, {stack:27900, contrib:2100, deadContrib:300, betRound:1200,
+          frontChips:1200, drawCount:1, lastAction:"ベット 1,200",
+          cards:low8.slice(), showCards:true});
+        stage(5, {stack:0, contrib:1200, betRound:600, frontChips:600,
+          drawCount:2, lastAction:"コール", cards:low7.slice(),
+          showCards:true});
+        S.centerPot = 1500; S.pot = 3300;
+        active = [order[5], order[6]];
+      }
+      setPhase(kind === "uncalledPost" ? "ポストドロー" : "プリドロー");
+      renderSeats();
+      stagePiles(); chipTracePush("staged", {kind});
+      const reason = kind === "uncalledPost"
+        ? "post-draw-closed" : "pre-draw-closed";
+      setPhase("ディーラーがベットをポットへ集めています…");
+      await collectFrontChips(order, reason);
+      const snap = () => ({pot:S.pot, centerPot:S.centerPot,
+        potLayers:S.potLayers ? S.potLayers.slice() : null,
+        potLayerLabels:S.potLayerLabels
+          ? S.potLayerLabels.slice() : null,
+        potText:$("potBox").textContent,
+        live:active.map(pl => ({id:pl.id, stack:pl.stack,
+          contrib:pl.contrib, returnAmt:pl.returnAmt || 0,
+          lastAction:pl.lastAction}))});
+      mid = {afterCollect:snap()};
+      await returnUncalledExcess(order, reason);
+      mid.afterReturn = snap();
+      if (kind === "uncalledPost"){
+        setPhase("ショーダウン：ディーラーがハンドを確認しています…");
+        renderSeats();
+        await awardPot(order, active);
+      } else setPhase("ドロー：交換枚数宣言（SBから順番に）");
     } else if (kind === "betChange"){
       // bet/call overpay: the big chip stays in front with the bet
       // amount on the badge and NO change flies back; a second
@@ -14283,6 +14701,13 @@ if (TEST){
     pre.textContent = JSON.stringify(r);
     document.body.appendChild(pre);
   }, 30);
+  if (params.get("h4h")) setTimeout(async () => {
+    const r = await window.__h4hScenario(params.get("h4h"));
+    const pre = document.createElement("pre");
+    pre.id = "h4hOut"; pre.style.cssText = "position:fixed;left:-9999px;top:0";
+    pre.textContent = JSON.stringify(r);
+    document.body.appendChild(pre);
+  }, 30);
   if (params.get("chipstack")) setTimeout(() => {
     const pre = document.createElement("pre");
     pre.id = "chipStackOut"; pre.style.cssText = "position:fixed;left:-9999px;top:0";
@@ -14424,20 +14849,25 @@ if (TEST){
     const raceBefore = racePlayers.reduce((a, pl) => a + pl.stack, 0);
     const race = performColorUp(racePlayers, "sample", null);
     const raceAfter = racePlayers.reduce((a, pl) => a + pl.stack, 0);
-    // red 25,000: not due early however bulky the stack, no
-    // canonical pile contains it before introduction; at A Lv16
-    // (BB 10,000) the colour-up exchanges excess yellows exactly,
+    // red 25,000: not due early however bulky the stack, and
+    // still not due at BB 10,000 (A Lv16 / B Lv13), no canonical
+    // pile contains it before introduction; at A Lv19
+    // (BB 20,000) the colour-up exchanges excess yellows exactly,
     // keeps 5-9 yellows, and does not retire the 5,000
     const bigEarlyDue = bigChipIntroductionDue(
       [fake(920, 115000, {5000:23})]);
     const canonicalBeforeIntro = canonicalPile(115000);
     S.level = 16; S.colorUpDone = {100:true, 500:true};
+    const bigAtBb10000Due = bigChipIntroductionDue(
+      [fake(920, 115000, {5000:23})]);
+    S.level = 19;
     const bigPlayers = [
       fake(921, 115000, {5000:23}),
       fake(922, 45000, {5000:9}),
       fake(923, 50000, {5000:10})];
     const big = performColorUp(bigPlayers, "sample", null);
-    const bigChip = {earlyDue:bigEarlyDue, canonicalBeforeIntro,
+    const bigChip = {earlyDue:bigEarlyDue,
+      atBb10000Due:bigAtBb10000Due, canonicalBeforeIntro,
       introduced25000:big ? big.introduced25000 : null,
       flag:S.chip25000Introduced, colorUpDone5000:!!S.colorUpDone[5000],
       canonicalAfterIntro:canonicalPile(115000),
@@ -14601,6 +15031,12 @@ if (TEST){
       huAwards:huAwards.map(a => ({id:a.p.id, amt:a.amt,
         returnOnly:a.returnOnly, layerIdx:a.layerIdx})),
       huTotal:sum(huAwards),
+      huExcess:uncalledExcessInfo(hu)
+        ? {id:uncalledExcessInfo(hu).p.id,
+           amt:uncalledExcessInfo(hu).amt} : null,
+      threeExcess:uncalledExcessInfo(three)
+        ? {id:uncalledExcessInfo(three).p.id,
+           amt:uncalledExcessInfo(three).amt} : null,
       threeLayers:threeInfo.map(l => ({amt:l.amt,
         eligible:l.eligible.map(q => q.id)})),
       threeAwards:threeAwards.map(a => ({id:a.p.id, amt:a.amt,
@@ -14608,6 +15044,99 @@ if (TEST){
       threeTotal:sum(threeAwards),
       colorLevels,
       denoms:CHIP_DENOMS_ASC.slice()};
+  };
+  /* hand-for-hand floor procedure (test only): the four-line
+     announcement at five seconds a line, an all-in showdown
+     held until the other table finishes, the same held until
+     the other table's own all-in showdown point for a
+     simultaneous showdown, and the resume announcement once
+     both tables are done */
+  window.__h4hScenario = async (kind) => {
+    window.__setupTables([4, 4], {level:13, totalEntries:85});
+    S.handForHand = true; S.h4hAnnounced = true; S.h4hRound = 1;
+    S.h4hBB = curBlinds()[1];
+    S.levelEndAt = vnow() + 600000;
+    const waitText = () => {
+      const wb = document.querySelector("#actions .wait-box");
+      return wb ? wb.textContent.replace(/\s+/g, " ").trim() : "";
+    };
+    if (kind === "announce"){
+      const timeline = [];
+      const startedAt = vnow();
+      let done = false;
+      const announcing = announceHandForHand()
+        .then(() => { done = true; });
+      while (!done){
+        const line = S.phase;
+        if (!timeline.length || timeline[timeline.length - 1].line !== line)
+          timeline.push({atMs:Math.round(vnow() - startedAt), line,
+            wait:waitText()});
+        await sleep(250);
+      }
+      await announcing;
+      return {kind, timeline,
+        totalMs:Math.round(vnow() - startedAt),
+        handForHand:S.handForHand, remaining:remaining()};
+    }
+    const order = tableById(S.heroTableId).seats
+      .map(id => S.players[id]);
+    const other = S.tables.find(t => t.id !== S.heroTableId);
+    const otherPlayers = other.seats.map(id => S.players[id]);
+    otherPlayers.forEach((pl, i) => {
+      pl.stack = [20000, 80000, 120000, 160000][i];
+      pl.chips = canonicalPile(pl.stack);
+    });
+    const low7 = [{r:2,s:0},{r:3,s:1},{r:4,s:2},{r:6,s:3},{r:7,s:0}];
+    const low8 = [{r:2,s:2},{r:3,s:3},{r:4,s:0},{r:6,s:1},{r:8,s:2}];
+    order.forEach((pl, i) => {
+      pl.inHand = true; pl.folded = i !== 1 && i !== 2;
+      pl.cards = (i === 1 ? low7 : low8).slice();
+      pl.visHeld = pl.folded ? 0 : 5; pl.showCards = false;
+      pl.drawCount = pl.folded ? null : 1;
+      pl.contrib = (i === 1 || i === 2) ? 5000 : 0;
+      pl.betRound = 0; pl.frontChips = 0; pl.frontPile = {};
+      pl.lastAction = i === 1 ? "オールイン"
+        : i === 2 ? "コール 5,000" : "フォールド";
+    });
+    order[1].stack = 0; order[1].chips = {};
+    order[2].stack = 20000; order[2].chips = canonicalPile(20000);
+    S.handOrder = order;
+    S.pot = 10000; S.centerPot = 10000;
+    S.centerPile = canonicalPile(10000);
+    const active = [order[1], order[2]];
+    const both = kind === "holdBothAllIn";
+    S.h4hOtherAllInCall = both;
+    S.h4hOtherPlanPending = true;
+    S.h4hOtherReadyAt = both ? vnow() + 4000 : 0;
+    S.h4hOtherAwardMs = both ? 3000 : 0;
+    S.h4hOtherEndAt = vnow() + (both ? 7000 : 4000);
+    S.h4hHeroShowdownHeld = false; S.h4hShowdownReleasedAt = 0;
+    S.h4hDeducted = false;
+    renderSeats(); renderStatus();
+    const levelRemainBefore = Math.round(S.levelEndAt - vnow());
+    const holding = holdH4hShowdownIfAllIn(active);
+    await sleep(1000);
+    const midHold = {phase:S.phase, wait:waitText(),
+      held:S.h4hHeroShowdownHeld,
+      showCards:active.map(pl => !!pl.showCards),
+      otherAllInCall:S.h4hOtherAllInCall};
+    await holding;
+    const afterHold = {phase:S.phase, wait:waitText(),
+      held:S.h4hHeroShowdownHeld,
+      released:!!S.h4hShowdownReleasedAt,
+      showCards:active.map(pl => !!pl.showCards),
+      otherEndInMs:Math.max(0, Math.round(S.h4hOtherEndAt - vnow()))};
+    active.forEach(pl => { pl.showCards = true; });
+    setPhase("ショーダウン：ディーラーがハンドを確認しています…");
+    renderSeats();
+    await finishH4hRound();
+    return {kind, midHold, afterHold,
+      afterFinish:{phase:S.phase, wait:waitText(),
+        remaining:remaining(),
+        levelRemainBefore,
+        levelRemainAfter:Math.round(S.levelEndAt - vnow()),
+        otherPlayers:otherPlayers.map(pl => ({id:pl.id,
+          stack:pl.stack, alive:pl.alive}))}};
   };
   window.__heroRaiseSample = () => {
     const savedPot = S.pot;
