@@ -15,8 +15,6 @@
 <link rel="apple-touch-icon" href="apple-touch-icon-blue.png">
 <meta name="apple-mobile-web-app-title" content="大型2-7SD練習">
 <meta name="application-name" content="大型2-7SD練習">
-<meta name="apple-mobile-web-app-title" content="大型2-7SD練習">
-<meta name="application-name" content="大型2-7SD練習">
 <script>
 /* restore the colour theme before first paint (the choice is a
    display preference kept on this device; see applyTheme).
@@ -1040,7 +1038,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-30-paused-clock-overlay</p>
+    <p class="build-tag">build 2026-12-30-h4h-other-table-pace</p>
 
   </section>
 
@@ -10785,8 +10783,19 @@ function beginH4hRound(){
   S.h4hRound++;
   S.h4hDeducted = false; // one 2-minute advance per finished hand
   S.h4hBB = curBlinds()[1]; // both tables play this hand at these blinds
-  // the other table's 4-handed hand duration; resolved in finishH4hRound
-  S.h4hOtherEndAt = vnow() + rf(150000, 330000);
+  // The other table's 4-handed hand duration, dealt at the same
+  // moment as ours and resolved in finishH4hRound, so the wait
+  // after our hand ends is only however much longer theirs ran.
+  // A 4-handed NL2-7SD hand is usually over in about 1:45-3:15
+  // (tight hand-for-hand play folds round quickly); a quick
+  // fold-around can finish inside 1:30, and only a long think or
+  // an all-in stretches toward 5 minutes. Mean about 2:30 --
+  // the old uniform 2:30-5:30 (mean 4:00) made the other table
+  // feel far slower than any real 4-handed hand.
+  const roll = rnd();
+  S.h4hOtherEndAt = vnow() + (roll < .15 ? rf(60000, 95000)
+    : roll < .87 ? rf(105000, 195000)
+    : rf(205000, 295000));
   log("ハンドフォーハンド " + S.h4hRound + "ハンド目（残り" + remaining() + "名）。", "sys");
 }
 async function finishH4hRound(){
@@ -10799,14 +10808,13 @@ async function finishH4hRoundInner(){
   // wait for the slower table, then resolve the other table's hand
   if (vnow() < S.h4hOtherEndAt && !S.ended){
     setPhase("ハンドフォーハンド：他卓の終了を待っています");
-    renderSeats();
+    // no countdown: live, nobody knows how long the other
+    // table's hand will take
+    setWaitMsg("ハンドフォーハンド：他卓の終了を待っています",
+      "他卓のハンドが終わるまで次のハンドは始まりません。");
+    renderSeats(); renderStatus();
     while (!S.ended && !S.debugJumpPending && vnow() < S.h4hOtherEndAt){
-      const left = Math.max(0, S.h4hOtherEndAt - vnow());
-      setWaitMsg("ハンドフォーハンド：他卓の終了を待っています",
-        "他卓のハンドが終わるまで次のハンドは始まりません（目安あと"
-        + Math.ceil(left / 1000) + "秒）。");
-      renderStatus();
-      await sleep(Math.min(1000, left));
+      await sleep(Math.min(1000, S.h4hOtherEndAt - vnow()));
     }
   }
   if (S.ended || S.debugJumpPending) return;
