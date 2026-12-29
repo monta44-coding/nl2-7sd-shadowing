@@ -1026,7 +1026,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-29-remove-even-split-message</p>
+    <p class="build-tag">build 2026-12-29-post-draw-rebuild</p>
 
   </section>
 
@@ -4264,112 +4264,311 @@ function potPresetAmount(frac, pot, currentBet, toCall, minRaiseTo, maxTo){
 }
 
 /* ---------- AI post-draw decision ----------
-   Personality: aggressive types bet thinner, bluff more, raise
-   strong hands and size up; passive types check strong hands,
-   just call, bluff rarely and size down; stations call down much
-   wider (especially beginner/mid), tight folders lay down more. */
+   The strong ("iron") players follow the reference lines closely:
+   who holds the nut advantage decides who attacks. A pat hand
+   facing a draw mostly checks and defends by bet size; the
+   drawing side bets by the strength it made, with 7-lows and
+   bluffs spread over every size, strong 8-lows carrying the big
+   sizes and good 9-lows the medium ones. Draw against draw, the
+   out-of-position side keeps many 7/8-lows in its checking range
+   and leads small with 9-lows; in position it bets after a check.
+   Call lines are monotone in bet size: the bigger the bet, the
+   stronger a hand is needed to continue.
+   Mid players drift a little from those lines (check frequencies,
+   sizing, a slightly loose or tight call line); beginners drift
+   a lot (leading with pat hands, calling big bets with T-lows,
+   bluffing far too much or far too little, monotone sizing).
+   Personality bends every line further: stations call wider,
+   aggressive types bluff and raise more, passive types check
+   and call instead of raising. */
 function aiPostDraw(p, ctx){
   const [sb, bb] = curBlinds();
   const pers = persOf(p);
   const bub = bubbleTight(p);
-  const score = madeScore(p.cards) + skillNoise(p) * 0.6
-    + ((!regOpen() && !S.handForHand && S.struct) ? 3.5 : 0) - (p.female ? 2 : 0);
+  const ev = evalHand(p.cards);
+  const score = madeScore(p.cards);
+  const top = ev.cat === 0 ? ev.ranks[0] : 99;      // 7..14, 99 = pair or worse
+  const second = ev.cat === 0 ? ev.ranks[1] : 99;
+  const strong8 = top === 8 && second <= 6;          // 86-low or better
+  const weak8 = top === 8 && second >= 7;            // 87-low
+  const good9 = top === 9 && second <= 6;            // 96-low or better
   const g = gambleIntensity(p);
   const maxTo = p.betRound + p.stack;
-  const oppPat = ctx.oppDrawCounts.some(c => c === 0);
-  const oppDrew = ctx.oppDrawCounts.length ? Math.max(...ctx.oppDrawCounts) : 1;
-  const multiway = ctx.activeCount > 2;
-  const sizeF = (1 + pers.aggro * 0.22) * (S.handForHand ? 0.9 : 1);
-  const betTo = frac => {
-    // sizes cluster on the 30/50/75/100/150/200% pot steps, jittered a little
-    // and shifted up/down by aggression
-    let to = potPresetAmount(frac * sizeF * rf(.92, 1.08), S.pot, ctx.currentBet, ctx.toCall,
-      Math.min(maxTo, ctx.currentBet + ctx.minRaiseInc), maxTo);
-    // deep stack: a 150/200% overbet must not quietly become most of the
-    // stack; cap at 65% unless it is a near-nut value hand
+  const ownDraw = ctx.ownDrawCount != null ? ctx.ownDrawCount
+    : (p.drawCount != null ? p.drawCount : 1);
+  const oppCounts = ctx.oppDrawCounts || [];
+  const oppPat = oppCounts.some(c => c === 0);
+  const oppDrewMax = oppCounts.length ? Math.max(...oppCounts) : 1;
+  const selfPat = ownDraw === 0;
+  const multiway = (ctx.activeCount || 2) > 2;
+  // position in the post-draw action order: 0 = first (out of
+  // position), 1 = last (in position); inferred from the seat
+  // label for hand-built contexts that do not carry it
+  const postRank = ctx.postRank != null ? ctx.postRank
+    : (["BTN", "CO", "BTN/SB"].includes(ctx.posLabel || ctx.posCat) ? 1
+      : ["MP", "HJ"].includes(ctx.posLabel || ctx.posCat) ? 0.5 : 0);
+  const isOOP = postRank <= 0.34, isIP = postRank >= 0.66;
+  const checkedTo = ctx.checkedTo != null ? ctx.checkedTo
+    : (ctx.toCall === 0 && isIP);
+  const bettorDraw = ctx.bettorDrawCount != null ? ctx.bettorDrawCount
+    : (!multiway && oppCounts.length ? oppCounts[0] : null);
+  const spr = S.pot > 0 ? p.stack / S.pot : 9;       // stack behind / pot
+  const shallow = spr < 1.1;
+  const skill = p.skill === "strong" ? 0 : p.skill === "beginner" ? 2 : 1;
+  // how far this player drifts from the reference lines
+  const drift = [0, 1, 2.2][skill];
+  const bluffScale = clamp(0.72 + pers.bluff * 0.75 + Math.max(0, pers.aggro) * 0.35,
+      0.45, 1.6)
+    * (skill === 2 ? (pers.bluff < 0.12 ? 0.35 : pers.bluff > 0.24 ? 1.9 : 1.15)
+      : skill === 1 ? (pers.bluff < 0.1 ? 0.6 : pers.bluff > 0.45 ? 1.45 : 1) : 1)
+    * (multiway ? 0.35 : 1) * (S.handForHand ? 0.45 : 1) * (1 + 1.4 * g)
+    * (p.female ? 0.85 : 1);
+  const sizeF = (1 + pers.aggro * [0.1, 0.2, 0.3][skill] + (pers.sizeBias || 0) * 0.5)
+    * (S.handForHand ? 0.92 : 1);
+  const betTo = (frac, allin) => {
+    if (allin && ctx.canRaise !== false) return {type:"raise", to:maxTo};
+    let to = potPresetAmount(frac * sizeF * rf(.93, 1.07), S.pot, ctx.currentBet,
+      ctx.toCall, Math.min(maxTo, ctx.currentBet + ctx.minRaiseInc), maxTo);
+    // deep stack: a big overbet must not quietly become most of
+    // the stack unless it is a near-nut value hand
     if (maxTo / bb > 60 && score < 92 && to > maxTo * 0.65)
       to = Math.max(Math.min(maxTo, ctx.currentBet + ctx.minRaiseInc),
                     roundToChipUnit(maxTo * 0.65));
     if (to >= maxTo * 0.85) to = maxTo; // effectively all-in: shove
     return {type:"raise", to};
   };
-  const pickFrac = pairs => { // [[frac, weight], ...]
+  const pickFrac = pairs => {
+    // beginners size monotonely: most bets collapse to one step
+    if (skill === 2 && rnd() < 0.6) return pickFrac0([[.75, 3], [1, 2]]);
+    return pickFrac0(pairs);
+  };
+  const pickFrac0 = pairs => {
     let x = rnd() * pairs.reduce((a, q) => a + q[1], 0);
     for (const [f, w] of pairs){ x -= w; if (x <= 0) return f; }
     return pairs[pairs.length - 1][0];
   };
+  const raiseWith = (pairs, allinP) => {
+    if (ctx.canRaise === false || ctx.toCall >= p.stack)
+      return {type:"call"};
+    if (allinP && rnd() < allinP) return betTo(2, true);
+    return betTo(pickFrac(pairs));
+  };
+  // value sizing by made strength, shared by the attacking lines:
+  // 7-lows use every size (large-heavy), strong 8-lows the large
+  // sizes, weak 8-lows around pot, 9-lows small-to-medium
+  const valueSize = () => {
+    if (shallow && score >= 83 && rnd() < 0.65) return betTo(2, true);
+    if (top <= 7) return betTo(pickFrac([[.3,1],[.5,2],[.75,2],[1,2],[1.5,2],[2,1]]));
+    if (strong8) return betTo(pickFrac([[1,1],[1.5,3],[2,2]]));
+    if (weak8) return betTo(pickFrac([[.75,2],[1,3],[1.5,1]]));
+    return betTo(pickFrac(skill === 0 ? [[.3,2],[.5,3]] : [[.3,2],[.5,3],[.75,1]])); // 9-low
+  };
+  const bluffSize = big => betTo(pickFrac(big
+    ? (skill === 0 ? [[1,2],[1.5,2],[2,1]] : [[.75,1],[1,2],[1.5,2],[2,1]])
+    : [[.3,2],[.5,2],[.75,1]]));
+
   if (ctx.toCall === 0){
-    const valueTh = 64 + (oppPat ? 6 : 0) + (multiway ? 4 : 0) - (oppDrew >= 2 ? 5 : 0)
-      - 10 * g - (pers.aggro > 0 ? pers.aggro * 4 : pers.aggro * 2.2) - pers.loose * 0.8 + bub.aggro * 0.6;
-    if (score >= valueTh){
-      // trap / slowplay check with a very strong hand: occasional,
-      // passive types a little more -- never the default line
-      const ev0 = evalHand(p.cards);
-      if (ev0.cat === 0 && ev0.ranks[0] <= 8 &&
-          rnd() < clamp(.14 - pers.aggro * .1 + (p.skill === "beginner" ? .05 : 0), .02, .3))
-        return {type:"check"};
-      if (pers.aggro < -0.35 && score < 86 && rnd() < (-pers.aggro - .25) * .35)
-        return {type:"check"}; // passive: pot-control a mid-strength hand
-      // value: stronger hand -> bigger step; shallow stack -> bigger step
-      const shallow = p.stack < S.pot * 1.2;
-      return betTo(score >= 88 ? pickFrac([[.5,2],[.75,3],[1,3],[1.5,shallow?3:1]])
-        : score >= 78 ? pickFrac([[.3,1],[.5,3],[.75,3],[1,2]])
-        : pickFrac([[.3,3],[.5,3],[.75,1]]));
+    // bet probability + size kind for this matchup; the strong
+    // column is the reference line, drift widens it for the rest
+    let betP = 0, kind = "value"; // value | small | bluff | allin | patbet
+    const aggroAdj = pers.aggro * [0.04, 0.09, 0.14][skill];
+    if (selfPat && !oppPat){
+      // pat vs draw: the drawing side holds the nut advantage,
+      // so the pat side checks -- out of position with everything,
+      // in position mostly, betting a little with 9-low or better.
+      // Against a weak draw (2+ cards) the advantage flips and a
+      // slice of 7/8-lows (value) and weak T-lows (bluff) shoves.
+      const weakOpp = !multiway && oppDrewMax >= 2;
+      if (isOOP){
+        if (weakOpp && top <= 8){ betP = [0.18, 0.3, 0.5][skill]; kind = "allin"; }
+        else if (weakOpp && top === 10 && second >= 8){
+          betP = [0.06, 0.1, 0.18][skill] * bluffScale; kind = "allin"; }
+        else if (top <= 8) betP = [0, 0.12, 0.45][skill];
+        else if (top === 9) betP = [0, 0.08, 0.35][skill];
+        else if (top === 10) betP = [0, 0.03, 0.18][skill];
+        else betP = [0, 0.02, 0.1][skill] * bluffScale;
+        kind = kind === "allin" ? kind : "patbet";
+      } else {
+        if (top <= 8) betP = [0.2, 0.35, 0.65][skill];
+        else if (top === 9) betP = [0.12, 0.25, 0.55][skill];
+        else if (top === 10) betP = [0.04, 0.12, 0.3][skill];
+        else betP = [0.02, 0.05, 0.12][skill] * bluffScale;
+        kind = "patbet";
+      }
+    } else if (!selfPat && oppPat){
+      // draw vs pat: attack with what was made; check T-lows,
+      // bluff about a quarter of J-lows and pairs. A weak draw
+      // (2+ cards) only value-bets its strong 9-lows, small.
+      const weakSelf = ownDraw >= 2;
+      if (weakSelf && top <= 8){ betP = 0.92; kind = "value"; }
+      else if (weakSelf){
+        if (good9){ betP = 0.85; kind = "small"; }
+        else if (top === 9){ betP = [0.25, 0.4, 0.6][skill]; kind = "small"; }
+        else if (top === 10){ betP = [0.03, 0.1, 0.28][skill]; kind = "small"; }
+        else { betP = 0.15 * bluffScale; kind = "bluffSmall"; }
+      } else if (top <= 8){ betP = [0.92, 0.9, 0.88][skill]; kind = "value"; }
+      else if (top === 9){
+        betP = good9 ? [0.88, 0.85, 0.82][skill]
+          : isIP ? [0.18, 0.35, 0.6][skill] : [0.8, 0.78, 0.75][skill];
+        kind = "value";
+      }
+      else if (top === 10){ betP = [0.02, 0.1, 0.28][skill]; kind = "small"; }
+      else { betP = 0.25 * bluffScale; kind = "bluffBig"; }
+      if (shallow && good9) betP = Math.max(betP, 0.92); // 96-low shoves shallow
+    } else if (!selfPat && !oppPat){
+      // draw vs draw: out of position keeps half its 7-lows and
+      // more than half its 8-lows in the checking range (small
+      // bets with the rest) and leads small with 9-lows; in
+      // position after a check it bets 7/8-lows bigger, 9-lows
+      // small, and mostly checks back T-lows and worse.
+      if (isOOP){
+        if (top <= 7){ betP = [0.5, 0.65, 0.88][skill]; kind = "small"; }
+        else if (top === 8){ betP = [0.42, 0.58, 0.85][skill]; kind = "small"; }
+        else if (top === 9){ betP = [0.85, 0.75, 0.6][skill]; kind = "small"; }
+        else if (top === 10){
+          betP = (second <= 7 ? [0.22, 0.35, 0.55] : [0.05, 0.15, 0.35])[skill];
+          kind = "small";
+        } else { betP = (ev.cat === 0 ? 0.06 : 0.12) * bluffScale; kind = "bluffSmall"; }
+      } else {
+        if (top <= 8){ betP = [0.9, 0.88, 0.86][skill]; kind = "value"; }
+        else if (top === 9){ betP = [0.82, 0.8, 0.75][skill]; kind = "small"; }
+        else if (top === 10){ betP = [0.22, 0.38, 0.6][skill]; kind = "small"; }
+        else if (ev.cat === 0){ betP = 0.04 * bluffScale; kind = "bluffSmall"; }
+        else { betP = 0.18 * bluffScale; kind = "bluffBig"; }
+      }
+    } else {
+      // pat vs pat: rare; check out of position, bet a little
+      // with 9-low or better in position
+      if (isOOP){ betP = top <= 8 ? [0.12, 0.25, 0.5][skill] : [0.02, 0.08, 0.25][skill]; }
+      else { betP = top <= 9 ? [0.35, 0.5, 0.72][skill] : [0.04, 0.12, 0.3][skill]; }
+      kind = "patbet";
     }
-    if (score >= 52) return {type:"check"}; // showdown value
-    // bluff with busted hand: aggressive types bluff far more
-    let bf = Math.min(.62, (.03 + pers.bluff * (0.85 + pers.aggro * 0.35)) * 1.25)
-      * (ctx.wasAggressor ? 1.25 : 0.8) * (oppPat ? 0.45 : 1) * (multiway ? 0.4 : 1)
-      * (p.female ? 0.7 : 1) * (1 + 1.2 * g) * (S.handForHand ? 0.4 : 1);
-    // a short stack with a busted hand and little behind
-    // relative to the pot bluff-jams more, not less: checking
-    // and folding leaves it to blind out anyway
-    if (p.stack / bb < 8) bf *= S.pot > 0 && p.stack < S.pot * 0.8 ? 1.7 : 0.8;
-    if (rnd() < bf) return betTo(pickFrac([[.5,2],[.75,3],[1,2],[1.5,1]])); // bluff steps
-    return {type:"check"};
+    if (betP > 0) betP = clamp(betP + (kind.startsWith("bluff") ? 0 : aggroAdj)
+      + g * 0.25 - bub.aggro * 0.02, 0, 0.97);
+    if (multiway && !selfPat) betP *= top <= 8 ? 0.8 : 0.55;
+    if (rnd() >= betP) return {type:"check"};
+    if (kind === "allin") return betTo(2, true);
+    if (kind === "value") return valueSize();
+    if (kind === "small") return betTo(pickFrac([[.3,3],[.5,2],[.75,1]]));
+    if (kind === "bluffBig") return bluffSize(true);
+    if (kind === "bluffSmall") return bluffSize(false);
+    return betTo(pickFrac([[.5,2],[.75,2],[1,1]])); // patbet
   }
-  // facing a bet
-  const need = ctx.toCall / (S.pot + ctx.toCall);
-  let callTh = 80 - need * 60 + (oppPat ? 5 : 0) + (ctx.toCall >= p.stack ? 6 : 0) - 12 * g
-    - pers.station * 7 - pers.loose * 2 + bub.call;
-  // short behind relative to the pot: the price is already
-  // laid and folding leaves too little to matter, so the
-  // call-down range widens instead of tightening
-  if (S.pot > 0 && p.stack < S.pot * 0.6) callTh -= 9;
-  else if (S.pot > 0 && p.stack < S.pot * 1.2) callTh -= 5;
-  if (p.skill === "beginner") callTh -= 6; // calls too much (station adds more)
-  // Raise a strong made hand facing a bet. This is judged on the
-  // hand itself, not the noisy score: an 8-low scores only ~89
-  // (8-7-6-3-2 = 88.8, less for a female player), so the old
-  // score >= 90 gate meant 8-lows and 9-lows essentially never
-  // raised and just called. 7/8-lows now raise most of the time
-  // (calling is the occasional slowplay, passive types included),
-  // 9-lows raise often, and a re-raise already in front of them
-  // (ctx.raises >= 2) cuts the frequency, 8-low included.
-  const ev = evalHand(p.cards);
-  if (ev.cat === 0 && ev.ranks[0] <= 10 && ctx.toCall < p.stack){
-    const top = ev.ranks[0], second = ev.ranks[1];
-    let raiseP = top <= 7 ? .92
-      : top === 8 ? .86
-      : top === 9 ? (second <= 7 ? .62 : .38)
-      : .12; // T-low: thin value raise only occasionally
-    raiseP += pers.aggro * (top <= 8 ? .12 : .18);
-    raiseP += p.skill === "strong" ? .03 : p.skill === "beginner" ? -.07 : 0;
-    if (ctx.raises >= 2) raiseP *= top <= 7 ? .8 : top === 8 ? .62 : .5;
-    if (oppPat && top === 8) raiseP -= .04;
-    if (multiway) raiseP -= .04;
-    raiseP = clamp(raiseP, .04, .97) * (S.handForHand ? .8 : 1);
+
+  // ---- facing a bet ----
+  // bet size as a fraction of the pot before the bet
+  const frac = ctx.toCall / Math.max(1, S.pot - ctx.toCall);
+  // reference call line (madeScore points) by bet size: a small
+  // bet is called down to about T8-low, a medium bet to T7-low,
+  // a 1.5x-pot bet by most 9-lows, a 3x-pot all-in only by
+  // strong 9-lows or better. Monotone in size by construction.
+  const anchors = [[0.2,72.8],[0.33,74.2],[0.5,74.8],[0.75,75.6],[1,77.5],
+    [1.5,81.5],[2,82.8],[3,84],[4.5,84.8]];
+  let callTh = anchors[anchors.length - 1][1];
+  for (let i = 0; i < anchors.length; i++){
+    if (frac <= anchors[i][0]){
+      if (i === 0) callTh = anchors[0][1];
+      else {
+        const [x0, y0] = anchors[i - 1], [x1, y1] = anchors[i];
+        callTh = y0 + (y1 - y0) * (frac - x0) / (x1 - x0);
+      }
+      break;
+    }
+    callTh = anchors[i][1];
+  }
+  // matchup adjustments to the line
+  if (selfPat && isIP && bettorDraw > 0) callTh += 1.2 + Math.min(2.3, frac * 1.4); // pat facing a lead
+  else if (selfPat && bettorDraw === 0) callTh += 1.5;  // pat vs pat
+  else if (!selfPat && bettorDraw > 0) callTh += 1;     // draw vs draw
+  else if (!selfPat && bettorDraw === 0) callTh += 1;   // draw facing pat bet
+  if (bettorDraw >= 2) callTh -= 2;                     // weak drawing range
+  if (multiway) callTh += 4;
+  if (spr < 0.6) callTh -= 4;                           // price already laid
+  else if (spr < 1.2) callTh -= 2;
+  // skill / personality drift: stations and beginners call wider,
+  // tight folders lay down more; the strong stay on the line
+  callTh += [0, -1.6, -5][skill]
+    - pers.station * [2, 4, 6][skill]
+    - pers.loose * 1.2 + pers.aggro * 0.5
+    + bub.call * 0.7 - 10 * g;
+  const width = [0.9, 2.2, 4.2][skill]; // how mixed the borderline is
+  const callProb = 1 / (1 + Math.exp(-(score - callTh) / width));
+
+  // own lead was raised: polar continue -- 7-lows and strong
+  // 8-lows re-raise, weak 8-lows call, 9-lows defend at a
+  // frequency (never all fold), T-lows and bluffs fold with a
+  // small re-raise bluff slice
+  if (p.betRound > 0 && (ctx.raises || 0) >= 1){
+    let raiseP = 0, contP;
+    if (top <= 7 || strong8){ raiseP = [0.82, 0.68, 0.45][skill]; contP = 0.98; }
+    else if (weak8){ raiseP = [0.08, 0.14, 0.22][skill]; contP = frac > 2.2 ? 0.55 : 0.92; }
+    else if (top === 9){
+      raiseP = [0.03, 0.07, 0.15][skill];
+      contP = clamp(0.62 - frac * 0.16 + pers.station * 0.18
+        + [0, 0.08, 0.25][skill] - bub.call * 0.03, 0.05, 0.9);
+    }
+    else if (top === 10){
+      raiseP = 0.04 * bluffScale;
+      contP = [0.04, 0.14, 0.4][skill] + Math.max(0, pers.station) * 0.15;
+    }
+    else { raiseP = 0.05 * bluffScale; contP = [0.02, 0.08, 0.25][skill]; }
+    raiseP = clamp(raiseP + pers.aggro * 0.08, 0, 0.95);
     if (rnd() < raiseP)
-      return betTo(pickFrac([[.75,2],[1,3],[1.5,2],[2,p.stack < S.pot * 2 ? 2 : 1]]));
+      return raiseWith([[.75,2],[1,2],[1.5,1]], shallow ? 0.6 : 0.15);
+    return rnd() < contP ? {type:"call"} : {type:"fold"};
   }
-  // bluff-raise: mostly aggressive strong/mid types
-  const bluffRaiseP = (p.skill === "strong" ? .07 + Math.max(0, pers.aggro) * .07
-    : p.skill === "mid" ? Math.max(0, pers.aggro - .3) * .1
-    : Math.max(0, pers.aggro - .45) * .07) * (S.handForHand ? 0.3 : 1);
-  if (score < 42 && !multiway && rnd() < bluffRaiseP && ctx.toCall < p.stack * .5)
-    return betTo(pickFrac([[1,2],[1.5,2],[2,1]]));
-  if (score >= callTh) return {type:"call"};
-  return {type:"fold"};
+
+  // raise (polar) before the call/fold line
+  let raiseP = 0, raiseAllinP = 0;
+  if (selfPat && bettorDraw > 0 && isOOP){
+    // check-raise: 7-lows for value, some 8-lows, a few percent
+    // of T-lows as the bluff slice; 9-lows just call
+    if (top <= 7) raiseP = [0.85, 0.7, 0.45][skill];
+    else if (top === 8) raiseP = [0.25, 0.3, 0.35][skill];
+    else if (top === 9) raiseP = [0, 0.04, 0.14][skill];
+    else if (top === 10) raiseP = 0.05 * bluffScale;
+    else raiseP = 0.02 * bluffScale;
+  } else if (selfPat && bettorDraw > 0 && isIP){
+    // facing a lead: raise only 7-lows and 86-low or better
+    // (all-in), call with 87-lows, fold the rest by size
+    if (top <= 7 || strong8){ raiseP = [0.85, 0.7, 0.5][skill]; raiseAllinP = 0.8; }
+    else if (weak8) raiseP = [0.1, 0.16, 0.25][skill];
+    else if (top === 10 && second >= 9) raiseP = 0.03 * bluffScale;
+    else if (top <= 9) raiseP = [0, 0.04, 0.14][skill];
+  } else if (!selfPat && bettorDraw > 0 && isOOP){
+    // draw vs draw check-raise: 7-lows mostly, 8-lows mixed,
+    // bluff candidates rarely; 9-lows check-call
+    if (top <= 7) raiseP = [0.75, 0.62, 0.42][skill];
+    else if (top === 8) raiseP = [0.35, 0.4, 0.45][skill];
+    else if (top === 9) raiseP = [0, 0.05, 0.16][skill];
+    else if (top === 10) raiseP = 0.03 * bluffScale;
+    else raiseP = 0.07 * bluffScale;
+  } else if (!selfPat && bettorDraw > 0 && isIP){
+    // facing an out-of-position lead: raise 7/8-lows and a
+    // bluff slice, call or fold the middle
+    if (top <= 7) raiseP = [0.7, 0.58, 0.4][skill];
+    else if (strong8) raiseP = [0.55, 0.5, 0.42][skill];
+    else if (weak8) raiseP = [0.25, 0.3, 0.35][skill];
+    else if (top === 9) raiseP = [0, 0.05, 0.16][skill];
+    else if (top === 10) raiseP = 0.03 * bluffScale;
+    else raiseP = 0.09 * bluffScale;
+  } else {
+    // pat bettor or pat vs pat: value-raise the top, little else
+    if (top <= 7) raiseP = [0.8, 0.65, 0.45][skill];
+    else if (strong8) raiseP = [0.6, 0.5, 0.4][skill];
+    else if (weak8) raiseP = [0.3, 0.32, 0.35][skill];
+    else if (top === 9) raiseP = [0.05, 0.1, 0.2][skill];
+    else raiseP = 0.04 * bluffScale;
+  }
+  if (top >= 10) raiseP *= clamp(1.2 / (frac + 0.2), 0.25, 1); // bluff-raise less into big bets
+  if ((ctx.raises || 0) >= 2) raiseP *= top <= 7 ? 0.7 : 0.35;
+  if (multiway) raiseP *= top <= 8 ? 0.6 : 0.15;
+  raiseP = clamp(raiseP + pers.aggro * [0.05, 0.09, 0.13][skill]
+    - bub.aggro * 0.02, 0, 0.96) * (S.handForHand ? 0.85 : 1);
+  if (rnd() < raiseP)
+    return raiseWith(top <= 8 ? [[.75,2],[1,3],[1.5,2]] : [[1,2],[1.5,2]],
+      raiseAllinP || (shallow && top <= 8 ? 0.55 : 0));
+  return rnd() < callProb ? {type:"call"} : {type:"fold"};
 }
 
 /* ---------- rendering ---------- */
@@ -5811,7 +6010,7 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
   S.heroActedThisRound = false;
   renderHeroCards(false); // cards were rendered disabled while dealing
   // order: player objects in seat order; returns when action complete or one player remains
-  let currentBet = startBet, raises = raises0, lastRaiserLate = false;
+  let currentBet = startBet, raises = raises0, lastRaiserLate = false, lastRaiser = null;
   const acted = new Set();
   const active = () => order.filter(p => p.inHand && !p.folded);
   let idx = firstIdx;
@@ -5846,6 +6045,17 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
       canRaise: active().some(q => q !== p && q.stack > 0),
       activeCount: active().length,
       wasAggressor: p.wasAggressor,
+      // post-draw context: own draw count, the bettor's draw
+      // count, position in the action order (0 first / out of
+      // position .. 1 last / in position), whether action was
+      // checked to this player, and whether they already acted
+      ownDrawCount: p.drawCount,
+      bettorDrawCount: lastRaiser ? lastRaiser.drawCount : null,
+      postRank: (() => { const rot = order.slice(firstIdx).concat(order.slice(0, firstIdx))
+          .filter(q => q.inHand && !q.folded);
+        return rot.length > 1 ? Math.max(0, rot.indexOf(p)) / (rot.length - 1) : 0; })(),
+      checkedTo: toCall === 0 && acted.size > 0,
+      actedBefore: acted.has(p.id),
       oppDrawCounts: active().filter(q => q !== p && q.drawCount !== null).map(q => q.drawCount) };
     S.actingId = p.id; renderSeats();
     const phaseLabel = phase === "pre" ? "プリドロー" : "ポストドロー";
@@ -5949,6 +6159,7 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
         // check/fold: the selection moves to the fold button (the
         // one now offered) and folds on the hero's turn
         lastRaiserLate = ["BTN","CO","SB"].includes(p.posCat);
+        lastRaiser = p;
         order.forEach(q => q.wasAggressor = q === p);
       }
     }
@@ -11148,7 +11359,8 @@ if (TEST){
       betRound:200};
     S.pot = 1800;
     const postBet = {phase:"post", toCall:0, currentBet:0, minRaiseInc:200,
-      raises:0, posCat:"BTN", activeCount:2, oppDrawCounts:[1], wasAggressor:true};
+      raises:0, posCat:"BTN", activeCount:2, oppDrawCounts:[1], wasAggressor:true,
+      ownDrawCount:1, postRank:1, checkedTo:true};
     const aggro = p => p.pers.aggro > 0.45, passive = p => p.pers.aggro < -0.45;
     const loose = p => p.pers.loose > 0.45, tight = p => p.pers.loose < -0.45;
     const out = {N,
@@ -11184,7 +11396,8 @@ if (TEST){
       "9-8-6-4-3":[9,8,6,4,3]};
     const ctx = {phase:"post", toCall:600, currentBet:600, minRaiseInc:600,
       raises:1, posCat:"UTG", activeCount:2, oppDrawCounts:[1],
-      wasAggressor:true};
+      wasAggressor:true, ownDrawCount:1, bettorDrawCount:1,
+      postRank:0, actedBefore:true};
     const out = {N, madeScores:{}, cells:{}};
     for (const [name, ranks] of Object.entries(hands)){
       const cards = ranks.map((r, i) => ({r, s:i % 4}));
@@ -11210,6 +11423,64 @@ if (TEST){
              callPct:+(100 * call / N).toFixed(1),
              foldPct:+(100 * fold / N).toFixed(1), pool:src.length};
         }
+    }
+    Object.assign(S, saved);
+    return out;
+  };
+  /* Post-draw line check (test only): continue rate (call+raise)
+     by bet size x hand x situation for a neutral strong player,
+     plus first-action bet rates for the pat-out-of-position and
+     draw-vs-draw checking lines. Pot 2,000 before the bet. */
+  window.__postDrawSample = (n) => {
+    const saved = {level:S.level, handForHand:S.handForHand, pot:S.pot};
+    S.level = 1; S.handForHand = false;
+    const N = n || 4000;
+    const mk = (ranks, skill) => ({cards:ranks.map((r, i) => ({r, s:i % 4})),
+      skill:skill || "strong", stack:28000, betRound:0, reentries:0,
+      pers:{loose:0, aggro:0, station:0, bluff:.3, slow:1, gamble:0}});
+    const hands = {"T8":[10,8,6,4,2], "T7":[10,7,6,4,2], "98":[9,8,6,4,2],
+      "97":[9,7,6,4,2], "96":[9,6,5,3,2], "J":[11,8,6,4,2], "Q":[12,8,6,4,2]};
+    const sits = {
+      patOOPvsDraw:{ownDrawCount:0, bettorDrawCount:1, oppDrawCounts:[1], postRank:0, actedBefore:true},
+      patIPvsLead:{ownDrawCount:0, bettorDrawCount:1, oppDrawCounts:[1], postRank:1},
+      drawOOPvsDraw:{ownDrawCount:1, bettorDrawCount:1, oppDrawCounts:[1], postRank:0, actedBefore:true},
+      drawIPvsLead:{ownDrawCount:1, bettorDrawCount:1, oppDrawCounts:[1], postRank:1}};
+    const out = {N, continuePct:{}, firstActionBetPct:{}};
+    for (const [sit, base] of Object.entries(sits)){
+      out.continuePct[sit] = {};
+      for (const [name, ranks] of Object.entries(hands)){
+        out.continuePct[sit][name] = {};
+        for (const frac of [0.3, 0.5, 0.75, 1, 1.5, 2]){
+          const bet = Math.round(2000 * frac);
+          S.pot = 2000 + bet;
+          const ctx = Object.assign({phase:"post", toCall:bet, currentBet:bet,
+            minRaiseInc:bet, raises:1, activeCount:2}, base);
+          let cont = 0;
+          for (let i = 0; i < N; i++)
+            if (aiPostDraw(mk(ranks), ctx).type !== "fold") cont++;
+          out.continuePct[sit][name][frac] = +(100 * cont / N).toFixed(1);
+        }
+      }
+    }
+    const firsts = {
+      patOOP_7:{ranks:[7,5,4,3,2], ctx:{ownDrawCount:0, oppDrawCounts:[1], postRank:0}},
+      patOOP_T:{ranks:[10,8,6,4,2], ctx:{ownDrawCount:0, oppDrawCounts:[1], postRank:0}},
+      drawDrawOOP_7:{ranks:[7,5,4,3,2], ctx:{ownDrawCount:1, oppDrawCounts:[1], postRank:0}},
+      drawDrawOOP_8:{ranks:[8,6,4,3,2], ctx:{ownDrawCount:1, oppDrawCounts:[1], postRank:0}},
+      drawDrawOOP_9:{ranks:[9,6,5,3,2], ctx:{ownDrawCount:1, oppDrawCounts:[1], postRank:0}},
+      drawVsPatIP_Jbluff:{ranks:[11,8,6,4,2], ctx:{ownDrawCount:1, oppDrawCounts:[0], postRank:1, checkedTo:true}},
+      drawVsPatIP_97:{ranks:[9,7,6,4,2], ctx:{ownDrawCount:1, oppDrawCounts:[0], postRank:1, checkedTo:true}}};
+    for (const [name, f] of Object.entries(firsts)){
+      out.firstActionBetPct[name] = {};
+      for (const skill of ["strong", "mid", "beginner"]){
+        S.pot = 2000;
+        const ctx = Object.assign({phase:"post", toCall:0, currentBet:0,
+          minRaiseInc:200, raises:0, activeCount:2}, f.ctx);
+        let bet = 0;
+        for (let i = 0; i < N; i++)
+          if (aiPostDraw(mk(f.ranks, skill), ctx).type === "raise") bet++;
+        out.firstActionBetPct[name][skill] = +(100 * bet / N).toFixed(1);
+      }
     }
     Object.assign(S, saved);
     return out;
