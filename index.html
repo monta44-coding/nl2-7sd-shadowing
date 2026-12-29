@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#061f47">
+<meta name="description" content="ライブ大型大会のNL 2-7 Single Drawを実時間でシャドーイング。ディーラーの進行、席移動、ブレイクまでライブと同じ時間で進みます。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="大型大会NL2-7SD シャドーイング">
+<meta property="og:description" content="ライブ大型大会のNL 2-7 Single Drawを実時間でシャドーイング。ディーラーの進行、席移動、ブレイクまでライブと同じ時間で進みます。">
+<meta property="og:url" content="https://monta44-coding.github.io/nl2-7sd-shadowing/">
+<meta property="og:image" content="https://monta44-coding.github.io/nl2-7sd-shadowing/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script>
 /* restore the colour theme before first paint (the choice is a
    display preference kept on this device; see applyTheme).
@@ -941,14 +949,6 @@ try{
   }
   [hidden]{display:none !important}
 </style>
-<meta name="description" content="ライブ大型大会のNL 2-7 Single Drawを実時間でシャドーイング。ディーラーの進行、席移動、ブレイクまでライブと同じ時間で進みます。">
-<meta property="og:type" content="website">
-<meta property="og:title" content="大型大会NL2-7SD シャドーイング">
-<meta property="og:description" content="ライブ大型大会のNL 2-7 Single Drawを実時間でシャドーイング。ディーラーの進行、席移動、ブレイクまでライブと同じ時間で進みます。">
-<meta property="og:url" content="https://monta44-coding.github.io/nl2-7sd-shadowing/">
-<meta property="og:image" content="https://monta44-coding.github.io/nl2-7sd-shadowing/og.png">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
 </head>
 <body>
 
@@ -1026,7 +1026,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-29-dealer-pitch-pace</p>
+    <p class="build-tag">build 2026-12-29-button-seat-announcement</p>
 
   </section>
 
@@ -4659,12 +4659,15 @@ function markerHTML(label){
    must not vanish with the labels: it stays in front of the
    previous button player (table.buttonId) until the move sets
    nextButtonId, and only then does it travel to the next seat.
-   At a new table the disc must not appear before the dealer has
-   decided and announced the button: startTable already knows
-   who it will be, but the graphic only shows after the
-   「ボタン決定」message (runButtonDecisionIfNeeded reveals it). */
+   At a new table the disc must not appear before everyone has
+   sat down and the dealer has decided and announced the button:
+   while the table is still gathering (not started) there is no
+   button at all, whatever provisional buttonId the waiting table
+   carries internally, and after it starts the graphic only shows
+   after the 「ボタン決定」message (runButtonDecisionIfNeeded
+   reveals it). */
 function buttonOwnerPlayer(table){
-  if (!table) return null;
+  if (!table || !table.started) return null;
   if (table.buttonDecisionPending && !table.buttonRevealed) return null;
   const seated = table.seats.map(id => S.players[id]).filter(Boolean);
   if (table.nextButtonId >= 0)
@@ -4762,12 +4765,14 @@ function updateButtonDisc(table, snap){
   if (!owner || !seatEl){
     stopBtnSlide();
     disc.hidden = true;
+    delete disc.dataset.ownerId;
+    delete disc.dataset.tableId;
     // Forget the resting place when the table changes or a button
     // decision is pending, so the disc appears at the new table
     // instead of sliding in from the old one's coordinates. On
     // the same table (the button player busted and stood up)
     // keep it: the dealer still slides the disc from that seat.
-    if (!table || btnDiscState.tableId !== table.id ||
+    if (!table || !table.started || btnDiscState.tableId !== table.id ||
         (table.buttonDecisionPending && !table.buttonRevealed)){
       btnDiscState = {tableId:table ? table.id : null,
         ownerId:null, x:null, y:null};
@@ -6597,25 +6602,15 @@ function tablePackingDue(){
   }
   return false;
 }
-function startTable(t){
-  if (!t || t.started) return;
-  t.started = true; t.waitingSince = 0; t.fourSince = 0; t.crossedBreak = false;
-  t.waitingForTen = false;
-  // The deck is NOT ready to deal from: before the button is
-  // decided the dealer shuffles properly (runButtonDecisionIfNeeded
-  // at the hero's table; inside the set-up window elsewhere) and
-  // only the decided button is shown -- no cards are dealt to the
-  // seats for it. The first hand then opens with the full
-  // between-hands sequence -- wash, build the deck, shuffle --
-  // exactly like any other hand.
-  t.deckReady = false;
-  t.newTableFirstHand = true;
-  // A new table starts the live way: everyone already holds a
-  // drawn seat number (1-7) and keeps it; only the button
-  // position is decided before the first hand, drawn at random
-  // among the seated players. buttonId holds the previous
-  // hand's button, so parking it on the seat before the drawn
-  // button makes that player the first button.
+/* Draw the first button of a new table among everyone seated
+   at that moment. Everyone holds a drawn seat number (1-7) and
+   keeps it; only the button position is decided, at random
+   among the seated players. buttonId holds the previous hand's
+   button, so parking it on the seat before the drawn button
+   makes that player the first button. Nobody at the new table
+   waits for the button and nobody carries a position label or
+   a dead blind into it. */
+function drawNewTableButton(t){
   ensureSeatNos(t);
   if (t.seats.length >= 2){
     const btnIdx = ri(0, t.seats.length - 1);
@@ -6623,90 +6618,150 @@ function startTable(t){
     t.buttonId = t.seats[(btnIdx + t.seats.length - 1) % t.seats.length];
   } else {
     t.buttonPlayerId = t.seats.length ? t.seats[0] : -1;
+    t.buttonId = -1;
   }
-  // The button decision is a visible dealer step once everyone
-  // has arrived, not an instant internal shuffle: a proper
-  // shuffle first (shuffle x2, cut x3, shuffle, box cut), then
-  // just the announcement of who the button is. It is recorded
-  // here (about 10-13s all
-  // in) and, at the hero's table, shown in the centre before
-  // the first hand (runButtonDecisionIfNeeded). The seat
-  // order is not the dealer's to decide — seats come from the
-  // seat cards the floor handed out, and nobody is reseated.
-  // At other tables it runs inside the dealer set-up window below.
   t.nextButtonId = t.buttonPlayerId;
   t.buttonSeatNo = t.buttonPlayerId >= 0 && S.players[t.buttonPlayerId]
     ? S.players[t.buttonPlayerId].seatNo : 0;
+  t.seats.forEach(id => { const pl = S.players[id];
+    pl.firstHandPending = false; pl.buttonWait = false;
+    pl.posLabel = ""; pl.posCat = ""; });
+}
+/* Is everyone who belongs at this new table actually seated,
+   check-in included? Movers still walking here, a queued or
+   running receipt/stack procedure, or a seated newcomer whose
+   stack has not been handed over yet all mean the table is
+   still gathering: the button decision must not begin, and no
+   BTN disc may show, until this is true. */
+function newTableSeatingComplete(t){
+  if (!t || !t.started) return false;
+  if (incomingTo(t.id).length) return false;
+  if (seatProcedureQueuedAt(t.id).length) return false;
+  if (seatProcedurePendingAt(t.id).length) return false;
+  return t.seats.every(id => { const pl = S.players[id];
+    return pl && !pl.inTransit && !pl.seatProcedurePending &&
+      !pl.procedureUntil && !stackNotYetHandedOver(pl); });
+}
+function startTable(t){
+  if (!t || t.started) return;
+  t.started = true; t.waitingSince = 0; t.fourSince = 0; t.crossedBreak = false;
+  t.waitingForTen = false;
+  // The deck is NOT ready to deal from: the button is decided
+  // by announcement only (runButtonDecisionIfNeeded at the
+  // hero's table; inside the set-up window elsewhere) -- no
+  // cards are dealt to the seats for it. The first hand then
+  // opens with the full between-hands sequence -- wash, build
+  // the deck, shuffle -- exactly like any other hand.
+  t.deckReady = false;
+  t.newTableFirstHand = true;
+  // Provisional draw only, so the table state is coherent while
+  // it gathers: the button is drawn again, among everyone
+  // actually seated, at the moment the decision procedure runs
+  // (runButtonDecisionIfNeeded / backgroundHand), and the disc
+  // stays hidden until that announcement.
+  drawNewTableButton(t);
+  // The button decision is a visible dealer step once everyone
+  // has arrived and sat down: 「ボタン決めをします」, then three
+  // seconds later 「ボタンは◯番です」 with the BTN disc appearing
+  // on that seat at the same moment. At the hero's table it is
+  // shown in the centre before the first hand
+  // (runButtonDecisionIfNeeded). The seat order is not the
+  // dealer's to decide — seats come from the seat cards the
+  // floor handed out, and nobody is reseated. At other tables
+  // it runs inside the dealer set-up window below.
   t.deadSbNext = false; t.lastBlindIds = null;
-  t.buttonRevealed = false; // disc only after the decision message
+  t.buttonRevealed = false; // disc only with the seat announcement
   t.buttonDecisionMs = Math.round(rf(10000, 13000));
   t.buttonDecisionUntil = vnow() + t.buttonDecisionMs;
   t.buttonDecisionPending = t.seats.length >= 2;
-  // a newly started table deals everyone in: nobody waits for
-  // the button and nobody carries a dead blind into it
-  t.seats.forEach(id => { const pl = S.players[id];
-    pl.firstHandPending = false; pl.buttonWait = false; });
   t.nextHandAt = Math.max(t.nextHandAt || 0, vnow() + rf(30000, 70000)); // dealer set-up
   if (!t.nextDealerAt || t.nextDealerAt <= vnow()) t.nextDealerAt = vnow() + rf(60, 90) * 60000;
   t.seats.forEach(id => { const pl = S.players[id];
     if (pl.entryLabel){
       if (pl.lastAction === "新卓開始待ち") pl.lastAction = pl.entryLabel;
     } else clearSeatStatus(pl); });
-  log("Table " + (t.id + 1) + " がボタン決定のうえ" + t.seats.length + "名で開始しました" +
-    (t.buttonPlayerId >= 0 && S.players[t.buttonPlayerId]
-      ? "（BTN #" + S.players[t.buttonPlayerId].seatNo + " " +
-        dbgName(S.players[t.buttonPlayerId]) + "）" : "") + "。", "sys");
+  log("Table " + (t.id + 1) + " が" + t.seats.length +
+    "名で新卓開始（全員着席後にボタン決め）。", "sys");
 }
 /* New table, everyone seated in the seats their seat cards gave
    them — the dealer does not decide the seat order. The dealer
-   only decides the button position in view of the table, then
-   names the button player (BTN marker on their seat) before the
-   first shuffle. Runs after any newcomer receipt/stack procedure
-   at that table, so the dealer is never doing both at once. */
+   announces 「ボタン決めをします」, then three seconds later
+   「ボタンは◯番です」, with the BTN disc appearing on that seat
+   at the same moment. Runs after any newcomer receipt/stack
+   procedure at that table, so the dealer is never doing both
+   at once. */
 async function runButtonDecisionIfNeeded(){
   const t = tableById(S.heroTableId);
   if (!t || !t.started || !t.buttonDecisionPending) return;
   if (S.buttonDecisionActive) return; // never run the opening twice
   S.buttonDecisionActive = true;
   try {
-  const btnP = S.players[t.buttonPlayerId];
-  const btnName = !btnP ? "BTN" : btnP.isHero ? "あなた" : btnP.name;
   const startedAt = vnow();
-  // the disc stays hidden while the dealer decides: the decided
-  // message comes first, and only then does the BTN graphic
-  // appear on the seat
+  // the disc stays hidden while the table gathers and during
+  // 「ボタン決めをします」: it appears only together with the
+  // 「ボタンは◯番です」announcement three seconds later
   t.buttonRevealed = false;
+  // Everyone sits down first. The decision procedure begins
+  // only once every mover assigned to this table has arrived and every
+  // newcomer check-in (receipt, stack handover) is finished.
+  // Arrivals and procedures run on their own timers; a queued
+  // check-in that nobody has started is started here, one at a
+  // time, so the wait can never deadlock.
+  while (!S.ended && t.buttonDecisionPending &&
+      !newTableSeatingComplete(t)){
+    t.seats.forEach(id => { const pl = S.players[id];
+      if (pl && stackNotYetHandedOver(pl) && !pl.seatProcedurePending &&
+          !pl.procedureUntil) queueSeatProcedure(pl, t); });
+    const queued = seatProcedureQueuedAt(t.id)[0];
+    if (queued && !seatProcedurePendingAt(t.id).length)
+      startSeatProcedure(queued, t);
+    setPhase("新卓開始：全員の着席を待っています…");
+    setWaitMsg("新卓開始",
+      "全員が着席してからボタン決めを行います。到着・着席手続きを待っています…");
+    renderSeats();
+    await sleep(400);
+  }
+  if (S.ended || !t.buttonDecisionPending) return;
+  // The button is decided now, among everyone actually seated
+  // -- never pre-decided while players were still walking here.
+  drawNewTableButton(t);
+  const btnP = S.players[t.buttonPlayerId];
+  const btnSeatNo = btnP ? btnP.seatNo : "?";
+  dbgEvent("ボタン決め T" + (t.id + 1) + " 全員着席（" + t.seats.length +
+    "名）BTN #" + btnSeatNo + " " +
+    (btnP ? dbgName(btnP) : "?"));
   // A new table opens the live way, as ONE continuous dealer
-  // sequence: a full shuffle first (shuffle x2, cut x3, shuffle,
-  // box cut), then ONLY the announcement of who the button is --
-  // no cards are dealt to the seats for the decision, so the
-  // opening can never read as a hand dealt one card and then
-  // reshuffled. The first hand then opens with its own wash /
+  // sequence: the dealer announces 「ボタン決めをします」 and,
+  // three seconds later, 「ボタンは◯番です」 with the button's
+  // seat number -- no cards are dealt to the seats for the
+  // decision. The first hand then opens with its own wash /
   // deck-build / shuffle and pitching (playHeroHand, deckReady
   // stays false).
-  setPhase("新卓開始：ボタン決定前にシャッフルしています…");
-  setWaitMsg("新卓開始",
-    "全員着席しました。ディーラーがボタン決定前にシャッフルしています…");
+  setPhase("ボタン決めをします");
+  setWaitMsg("ボタン決めをします",
+    "全員着席しました。ボタン決めをします。");
   renderSeats();
-  if (!(await dealerShuffle({context:"button-decision"}))) return;
-  if (S.ended) return;
-  setPhase("ボタン決定：" + btnName + "がBTNです");
-  setWaitMsg("ボタン決定",
-    btnName + "がBTNです。ウォッシュして最初のハンドを配ります…");
-  renderSeats(); // message first: no disc on the seat yet
-  await sleep(rf(900, 1200));
-  if (S.ended) return;
-  t.buttonDecisionPending = false; // consume: never shown twice
+  await sleep(3000);
+  if (S.ended || !t.buttonDecisionPending) return;
+  // The BTN disc appears on the seat at the same moment as the
+  // 「ボタンは◯番です」announcement, and not before it.
   t.buttonRevealed = true;
   if (btnP){ btnP.posLabel = "BTN"; btnP.posCat = "BTN"; }
-  renderSeats(); // now the BTN disc appears
+  setPhase("ボタンは" + btnSeatNo + "番です");
+  setWaitMsg("ボタンは" + btnSeatNo + "番です",
+    btnSeatNo + "番がBTNです。ウォッシュして最初のハンドを配ります…");
+  renderSeats(); // announcement and BTN disc together
   await sleep(rf(1100, 1500));
+  if (S.ended) return;
+  t.buttonDecisionPending = false; // consume: never shown twice
+  renderSeats();
   if (S.ended) return;
   t.buttonDecisionUntil = 0;
   if (!S.buttonDecisionTrace) S.buttonDecisionTrace = [];
   S.buttonDecisionTrace.push({tableId:t.id, buttonPlayerId:t.buttonPlayerId,
     ms:Math.round(vnow() - startedAt), seats:t.seats.slice(),
-    shuffledBeforeDecision:true, messageBeforeDisc:true,
+    announcedBeforeDecision:true, decisionAfterMs:3000,
+    discWithDecisionMessage:true, seatedBeforeDecision:true,
     dealtToSeats:false});
   renderSeats();
   } finally { S.buttonDecisionActive = false; }
@@ -7200,7 +7255,11 @@ function planBalanceActionInner(){
   // balancing is planned off those numbers.
   if (activeTransits().length) return null;
   S.tables = S.tables.filter(t => t.seats.length > 0 || t.id === S.heroTableId);
-  waitingTables().forEach(t => { if (t.seats.length >= NEW_TABLE_START) startTable(t); });
+  // a waiting table starts only once everyone assigned to it
+  // has physically arrived and sat down
+  waitingTables().forEach(t => {
+    if (t.seats.length >= NEW_TABLE_START && !incomingTo(t.id).length)
+      startTable(t); });
   const dueW = waitingTables().find(t => waitingResolutionDue(t));
   // A due waiting table is resolved even while a newcomer is still
   // walking to a seat; otherwise frequent entries could keep
@@ -7234,6 +7293,14 @@ function planBalanceAction(){
   // deadlocking the move.
   if (plan && plan.moves.some(m => m.p.procedureUntil ||
       (m.p.seatProcedurePending && m.from && m.from.started))) return null;
+  // Nobody moves into or out of the hero's new table while its
+  // button decision is still to come: the table gathers, the
+  // dealer decides the button in view of everyone seated, the
+  // first hand is dealt, and only then does balancing touch it.
+  const heroTable = tableById(S.heroTableId);
+  if (plan && heroTable && heroTable.buttonDecisionPending &&
+      plan.moves.some(m => (m.from && m.from.id === heroTable.id) ||
+        m.to.id === heroTable.id)) return null;
   return plan;
 }
 /* ---------- executing a move, in live order ----------
@@ -7665,10 +7732,12 @@ function seatPlayer(p){
     }
     // Capacity counts movers already walking to a table, and a seat
     // is only free once its previous player has physically stood.
-    // Nobody sits down at the hero's table in the middle of its
-    // new-table button decision; they wait at reception for the
-    // few seconds the opening sequence takes.
-    const decisionHold = t => S.buttonDecisionActive && t.id === S.heroTableId;
+    // Nobody sits down at the hero's new table while its button
+    // decision is still to come or running; they wait at
+    // reception (or sit elsewhere) until the opening sequence --
+    // everyone seated, shuffle, BTN announcement -- is done.
+    const decisionHold = t => t.id === S.heroTableId &&
+      (S.buttonDecisionActive || t.buttonDecisionPending);
     const cand = startedTables()
       .filter(t => t.seats.length < TABLE_MAX && tableEffectiveSize(t) < TABLE_MAX
         && !decisionHold(t))
@@ -7679,7 +7748,9 @@ function seatPlayer(p){
       if (cand.buttonId === -1){ cand.buttonId = p.id; cand.nextButtonId = -1; }
       return cand;
     }
-    if (S.buttonDecisionActive){ S.balancePending = true; return null; }
+    if (S.buttonDecisionActive ||
+        (tableById(S.heroTableId) || {}).buttonDecisionPending){
+      S.balancePending = true; return null; }
     if (seatedTotal() >= 10){
       S.balancePending = true;
       return null;
@@ -7704,7 +7775,8 @@ function seatPlayer(p){
     .sort((a, b) => tableEffectiveSize(b) - tableEffectiveSize(a))[0];
   const startedCand = () => startedTables()
     .filter(t => t.seats.length < TABLE_MAX && tableEffectiveSize(t) < TABLE_MAX
-      && !(S.buttonDecisionActive && t.id === S.heroTableId))
+      && !(t.id === S.heroTableId &&
+        (S.buttonDecisionActive || t.buttonDecisionPending)))
     .sort((a, b) => tableEffectiveSize(a) - tableEffectiveSize(b))[0];
   const cand = waitingCand() || startedCand();
   if (!cand){
@@ -8135,11 +8207,10 @@ async function dealerDeckPrep(opts){
    hand the announcement rides on the first step. */
 async function dealerShuffle(opts){
   const announce = !!(opts && opts.announce);
-  // "button-decision": the proper shuffle before a new table's
-  // button announcement; "new-table-first-hand": the shuffle
-  // after that announcement, following wash / deck-build.
-  // Both run the identical step sequence below, only the centre
-  // wording says where in the new-table opening they sit.
+  // "new-table-first-hand": the shuffle after a new table's
+  // button announcement, following wash / deck-build. It runs
+  // the identical step sequence below; only the centre wording
+  // says where in the new-table opening it sits.
   const context = (opts && opts.context) || "";
   const steps = [
     {key:"shuffle-1", label:"シャッフル 1/2", ms:rf(560, 720)},
@@ -8161,10 +8232,6 @@ async function dealerShuffle(opts){
       setPhase("Dealer, Shuffle Up and Deal!");
       setWaitMsg("Dealer, Shuffle Up and Deal!",
         "Lv" + S.level + " スタート。ディーラーがシャッフルしています…（" + step.label + "）");
-    } else if (context === "button-decision"){
-      setPhase("新卓開始：ボタン決定前にシャッフルしています…（" + step.label + "）");
-      setWaitMsg("新卓開始",
-        "ディーラーがボタン決定前にシャッフルしています…（" + step.label + "）");
     } else if (context === "new-table-first-hand"){
       setPhase("ボタン決定後の最初のハンド：シャッフルしています…（" + step.label + "）");
       setWaitMsg("",
@@ -9134,13 +9201,22 @@ function processEntries(){
 /* ---------- background tables ---------- */
 function backgroundHand(table){
   if (!table.started){ table.nextHandAt = vnow() + 60000; return; } // waiting: no hand, no blinds
-  // the hero is seated at this just-opened table: its button
-  // decision is shown in view (main loop), never consumed
-  // invisibly by an abstract hand here
-  if (table.id === S.heroTableId && table.buttonDecisionPending
-      && !hero().inTransit){
-    table.nextHandAt = vnow() + 60000; return;
+  // A just-opened table decides its button only once everyone
+  // assigned to it has arrived and sat down. At the hero's
+  // table (including while the hero is still walking there)
+  // the decision is shown in view by the main loop, never
+  // consumed invisibly by an abstract hand here; at other
+  // tables it waits inside the set-up window until the last
+  // mover arrives and every check-in is done (the procedure
+  // checks below then run the handovers before the first hand).
+  if (table.buttonDecisionPending &&
+      (table.id === S.heroTableId || incomingTo(table.id).length)){
+    table.nextHandAt = vnow() + 5000; return;
   }
+  if (table.buttonDecisionPending)
+    table.seats.forEach(id => { const pl = S.players[id];
+      if (pl && stackNotYetHandedOver(pl) && !pl.seatProcedurePending &&
+          !pl.procedureUntil) queueSeatProcedure(pl, table); });
   // Balancing never stops play at any table: a destination table
   // deals the next hand to those already seated and movers join
   // from the following hand; a donor table likewise deals on
@@ -9170,6 +9246,10 @@ function backgroundHand(table){
   // simply plays on with the chips it has; its commits are
   // already rounded to the chip unit, so no new odd remainder
   // is created here either.
+  // a new table's button is drawn now, among everyone actually
+  // seated, not pre-decided while players were still arriving
+  if (table.buttonDecisionPending && newTableSeatingComplete(table))
+    drawNewTableButton(table);
   // the hero is never dealt into an abstract hand: while the
   // hero is walking to this table, or seated here waiting for
   // the hand in progress to finish, the others play on without
@@ -10919,6 +10999,9 @@ if (TEST){
       fourMin:(t.started || !t.fourSince) ? 0 : +((vnow() - t.fourSince) / 60000).toFixed(2),
       due:waitingResolutionDue(t)})),
     heroWaiting:!!heroWaitingTable(),
+    btnDisc:(()=>{const d=$("btnDisc"); return d
+      ? {hidden:!!d.hidden, ownerId:d.dataset.ownerId ?? null,
+         tableId:d.dataset.tableId ?? null} : null;})(),
     balanceLog:S.balanceLog.slice(),
     balanceTrace:S.balanceTrace.slice(),
     transits:activeTransits().map(tr => ({id:tr.p.id, name:tr.p.name, isHero:!!tr.p.isHero,
