@@ -1026,7 +1026,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-29-button-seat-announcement</p>
+    <p class="build-tag">build 2026-12-29-remove-even-split-message</p>
 
   </section>
 
@@ -7762,8 +7762,7 @@ function seatPlayer(p){
       nextDealerAt:vnow() + rf(60, 90) * 60000, dealerChangeUntil:0};
     S.tables.push(wt);
     S.stats.waitingOpened++;
-    log("新しいテーブル（Table " + (wt.id + 1) + "）を開きました。" +
-        "全体10名に達したら5/5に均して開始します。", "sys");
+    log("新しいテーブル（Table " + (wt.id + 1) + "）を開きました。", "sys");
     // fall through: the common seating below fills the waiting table
   }
   // A waiting table (the 8-9 start) fills first; otherwise the
@@ -7809,16 +7808,8 @@ function updateHeroWaitingDisplay(){
   if (!t) return;
   const proc = seatProcedurePendingAt(t.id)[0];
   if (proc){ showSeatProcedure(proc); return; }
-  if (t.waitingForTen){
-    const msg = "新卓開始待ち（現在" + t.seats.length + "名／全体10名で5/5に均して開始）";
-    setPhase(msg);
-    setWaitMsg(msg, "全体が10名に達したら卓を均して開始します。クロックは進み続けます。");
-    renderSeats();
-    return;
-  }
-  const msg = "新卓開始待ち（現在" + t.seats.length + "名／" + NEW_TABLE_START + "名で開始）";
-  setPhase(msg);
-  setWaitMsg(msg, "5名揃うか、フロアの判断で開始します。クロックは進み続けます。");
+  setPhase("新卓開始待ち");
+  setWaitMsg("新卓開始待ち", "開始を待っています…");
   renderSeats();
 }
 
@@ -10819,7 +10810,7 @@ function startTournament(){
   const [sb, bb, ante] = curBlinds();
   log("トーナメント開始（" + S.struct.name + "）。開始時" + S.initialCount + "名、" +
     S.tables.map(t => t.seats.length).join("/") + "名" +
-    (S.tables.some(t => !t.started) ? "（新卓待機、全体10名で5/5に均して開始）" : "") +
+    (S.tables.some(t => !t.started) ? "（新卓待機）" : "") +
     "。最終エントリー数" + S.fieldRange.label + "。", "sys");
   log("Lv" + S.level + "（" + fmt(sb) + "-" + fmt(bb) + "／アンティ" + fmt(ante) + "）。レジスト締切はLv" + S.struct.regClose + "終了時。", "sys");
   // Live start: the button disc and the SB / BB blinds are
