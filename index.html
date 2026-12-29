@@ -1028,7 +1028,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-29-post-87542-raise-fix</p>
+    <p class="build-tag">build 2026-12-29-post-876-strong8</p>
 
   </section>
 
@@ -4292,11 +4292,13 @@ function aiPostDraw(p, ctx){
   const top = ev.cat === 0 ? ev.ranks[0] : 99;      // 7..14, 99 = pair or worse
   const second = ev.cat === 0 ? ev.ranks[1] : 99;
   const third = ev.cat === 0 ? ev.ranks[2] : 99;
-  // 87542-class is a strong 8-low, not a weak one: it loses only
-  // to 7-lows and 86/85-lows, so it value-raises like 86-low.
-  // Only 876-low (second 7, third 6) counts as the weak 8-low.
-  const strong8 = top === 8 && (second <= 6 || (second === 7 && third <= 5));
-  const weak8 = top === 8 && !strong8;               // 876-low
+  // Every 8-low down to 87642 is a strong 8-low: even 876-low
+  // loses only to 7-lows and better 8-lows, so it value-raises
+  // at the same rate as 87542 / 86-low. There is no weak 8-low
+  // class; weak8 stays as an always-false guard for the lines
+  // below that were written against one.
+  const strong8 = top === 8 && (second <= 6 || (second === 7 && third <= 6));
+  const weak8 = top === 8 && !strong8;               // never true
   const good9 = top === 9 && second <= 6;            // 96-low or better
   const g = gambleIntensity(p);
   const maxTo = p.betRound + p.stack;
@@ -4529,7 +4531,7 @@ function aiPostDraw(p, ctx){
   // raise (polar) before the call/fold line
   let raiseP = 0, raiseAllinP = 0;
   if (selfPat && bettorDraw > 0 && isOOP){
-    // check-raise: 7-lows and strong 8-lows (87542-class) for
+    // check-raise: 7-lows and strong 8-lows (87642-class included) for
     // value, weak 8-lows mixed, a few percent of T-lows as the
     // bluff slice; 9-lows just call. Skill drift runs downward
     // from the reference line (mid/beginner under-raise), never
@@ -4542,7 +4544,7 @@ function aiPostDraw(p, ctx){
     else raiseP = 0.02 * bluffScale;
   } else if (selfPat && bettorDraw > 0 && isIP){
     // facing a lead: raise 7-lows and strong 8-lows for value
-    // (87542-class included; shove less often than 86-low+),
+    // (87642-class included; shove less often than 86-low+),
     // weak 8-lows mixed, fold the rest by size
     if (top <= 7 || (top === 8 && second <= 6)){
       raiseP = [0.85, 0.72, 0.55][skill]; raiseAllinP = 0.8;
