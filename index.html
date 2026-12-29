@@ -770,22 +770,23 @@ try{
   #heroPos{font-size:17px;font-weight:800;color:var(--gold);margin-left:6px;line-height:1.15}
   .hero-info .stk{font-weight:800;font-size:11px;letter-spacing:-.02em;white-space:nowrap;min-height:15px}
   .hero-info .act{color:var(--muted);font-size:10.5px;line-height:1.35}
-  .hero-right{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px}
-  #heroHandLabel{color:var(--muted);font-size:10.5px;line-height:1.35;height:15px;text-align:center;
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-  #heroHandLabel b{color:var(--ink)}
-  #heroCards{display:flex;gap:4px;justify-content:center;align-items:center;height:56px}
-  .hcard{width:40px;height:56px;background:var(--card);color:var(--cardink);border-radius:6px;
+  .hero-right{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  /* no hand-classification label under the cards: the space it
+     took goes to the cards themselves. The row keeps a few px
+     of headroom above the cards so a discard lift never reaches
+     the アクション予約 strip above the panel. */
+  #heroCards{display:flex;gap:4px;justify-content:center;align-items:flex-end;height:74px}
+  .hcard{width:48px;height:68px;background:var(--card);color:var(--cardink);border-radius:7px;
     border:1.5px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;
     font-weight:700;box-shadow:0 3px 8px rgba(0,0,0,.18);padding:0;position:relative;min-height:0}
-  .hcard .r{font-size:19px;line-height:1}
-  .hcard .s{font-size:15px;line-height:1.2}
+  .hcard .r{font-size:24px;line-height:1}
+  .hcard .s{font-size:18px;line-height:1.2}
   .hcard.red{color:#b03a2e}
   .hcard{transition:transform .18s ease-out}
   .hcard.discard{transform:translateY(-9px);outline:3px solid var(--red);opacity:.82;
     box-shadow:0 8px 14px rgba(0,0,0,.28)}
   .hcard.discard::after{content:"捨てる";position:absolute;bottom:2px;left:50%;transform:translateX(-50%);
-    font-size:9px;color:#fff;background:var(--red);border-radius:3px;padding:0 3px;font-weight:700;white-space:nowrap}
+    font-size:10px;color:#fff;background:var(--red);border-radius:3px;padding:0 3px;font-weight:700;white-space:nowrap}
   .hcard:disabled{cursor:default;color:var(--cardink);opacity:1}
   .hcard.red:disabled{color:#b03a2e}
   .hcard.empty{background:rgba(120,130,115,.12);border:1.5px dashed var(--muted);box-shadow:none;opacity:.75}
@@ -795,10 +796,10 @@ try{
   .hcard.backface{background:repeating-linear-gradient(45deg,var(--back1) 0 4px,var(--back2) 4px 8px);
     border:2px solid #f4f1e8;box-shadow:inset 0 0 0 2px var(--back1),0 3px 8px rgba(0,0,0,.25);
     cursor:default}
-  @media (max-width:420px){.hcard{width:37px;height:52px}.hcard .r{font-size:17px}.hcard .s{font-size:14px}.hero-info{flex-basis:104px}#heroPos{font-size:16px}
+  @media (max-width:420px){.hcard{width:43px;height:66px}.hcard .r{font-size:22px}.hcard .s{font-size:17px}.hero-info{flex-basis:104px}#heroPos{font-size:16px}
     #heroSeat .you{padding:1px 5px}#hsPos{font-size:14px;margin-left:4px}
     #heroSeat .marker{padding:0 4px}}
-  @media (max-width:360px){.hcard{width:33px}.hero-info{flex-basis:98px}}
+  @media (max-width:360px){.hcard{width:39px;height:62px}.hcard .r{font-size:20px}.hero-info{flex-basis:98px}}
 
   /* actions */
   #actions{flex:none;height:calc(var(--act-row-h) + 6px + var(--raise-h));
@@ -819,7 +820,7 @@ try{
      height in every state (buttons hide, nothing moves). */
   #preActionBar{flex:none;height:36px;display:flex;align-items:center;gap:6px;
     background:var(--panel2);border:1.5px solid var(--line);border-radius:10px;padding:2px 6px}
-  #preActionBar .pre-label{flex:none;font-size:10.5px;font-weight:800;letter-spacing:.08em;
+  #preActionBar .pre-label{flex:none;font-size:10.5px;font-weight:800;letter-spacing:.02em;
     color:var(--muted);opacity:.45;white-space:nowrap}
   #preActionBar.active .pre-label{opacity:1;color:var(--gold)}
   .pre-btn{flex:1 1 0;height:30px;min-height:30px;border-radius:8px;border:1.5px solid var(--line);
@@ -871,8 +872,9 @@ try{
 
   @media (max-height:700px){
     :root{--act-row-h:42px;--raise-h:74px;--hero-h:80px}
-    .hcard{height:48px;width:35px}
-    #heroCards{height:48px}
+    .hcard{height:58px}
+    .hcard .r{font-size:20px}.hcard .s{font-size:15px}
+    #heroCards{height:63px}
     #ckClock{font-size:22px} #ckBlinds{font-size:18px}
     .seat .act{min-height:0}
   }
@@ -980,7 +982,7 @@ try{
     <div class="start-notes">
       <p class="sn-lead">実際のライブ大型大会をそのまま再現しています。</p>
       <ul>
-        <li>すべて実時間で進行します。途中保存・ポーズはありません。卓の左上隅の小さな「DBG」ボタンから、次レベルまでの早送りと全ハンド開示、イベントログの表示、ファイナルテーブル／ヘッズアップへの即時移行ができます。</li>
+        <li>すべて実時間で進行します。途中保存・ポーズはありません。卓の左上隅の小さな「DBG」ボタンから、次レベルまでの早送りと全ハンド開示、イベントログの表示、残り14人／ファイナルテーブル／ヘッズアップへの即時移行ができます。</li>
         <li>ディーラーのシャッフル・ピッチング、席移動、バランシング、ブレイク、ディーラー交代まで、ライブと同じ時間がかかります。</li>
         <li>自分の番で90秒以上考えると、クロックをかけられることがあります。クロックで自動フォールドしたら離席モードになり、「戻る」で次ハンドから復帰します。</li>
         <li>離席はできますが、ブラインドとアンティは引かれ続けます。チップ放棄でシートアウトもできます。</li>
@@ -1028,7 +1030,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-29-post-876-strong8</p>
+    <p class="build-tag">build 2026-12-29-early-balance-grace-r14</p>
 
   </section>
 
@@ -1079,6 +1081,8 @@ try{
           <button type="button" id="debugLogBtn" class="debug-item"
             role="menuitemcheckbox" aria-checked="false">
             <span>イベントログ</span><span class="state" id="debugLogState">OFF</span></button>
+          <button type="button" id="debugR14Btn" class="debug-item" role="menuitem">
+            <span>いきなり残り14人</span><span class="state" id="debugR14State">14名</span></button>
           <button type="button" id="debugFtBtn" class="debug-item" role="menuitem">
             <span>いきなりFT</span><span class="state" id="debugFtState">7名</span></button>
           <button type="button" id="debugHuBtn" class="debug-item" role="menuitem">
@@ -1104,8 +1108,8 @@ try{
         </div>
       </div>
     </div>
-    <div id="preActionBar" aria-label="事前選択">
-      <span class="pre-label">事前選択</span>
+    <div id="preActionBar" aria-label="アクション予約">
+      <span class="pre-label">アクション予約</span>
       <button type="button" id="preFoldBtn" class="pre-btn danger" disabled aria-pressed="false">フォールド</button>
       <button type="button" id="prePatBtn" class="pre-btn primary checkfold" disabled aria-pressed="false">チェック/フォールド</button>
     </div>
@@ -1117,7 +1121,6 @@ try{
       </div>
       <div class="hero-right">
         <div id="heroCards"></div>
-        <div id="heroHandLabel"></div>
       </div>
     </div>
     <div id="actions"></div>
@@ -5368,7 +5371,7 @@ function setHeroAway(on, force){
       S.heroResolve({type:"fold", away:true});
   }
 }
-/* ---------- pre-actions (事前選択) ----------
+/* ---------- pre-actions (アクション予約) ----------
    From the moment the hero's 3rd card is pitched — while the rest
    of the deal is still going around and before pre-draw action
    starts — the reserved strip above the hero hand panel offers
@@ -5377,16 +5380,16 @@ function setHeroAway(on, force){
    between them) and keeps its height in every state, so a tap
    aimed at a pre-action can never land on チェック/コール when
    the turn arrives and the strip empties:
-   - チェック事前選択, post-draw when the hero acts first (e.g.
+   - チェック予約, post-draw when the hero acts first (e.g.
      BB after the SB folded): nobody can bet before the hero's
      turn, so no fold decision exists. It auto-checks on the turn.
-   - チェック/フォールド事前選択, only while a check is still
+   - チェック/フォールド予約, only while a check is still
      possible AND someone ahead could bet/raise into the hero:
      the BB pre-draw before any raise (limps only), and post-draw
      before a bet is in with a player still to act ahead. It
      checks automatically when the turn arrives with nothing to
      call, and folds automatically when a bet/raise is faced.
-   - フォールド事前選択, only when no check is possible: any
+   - フォールド予約, only when no check is possible: any
      non-BB seat pre-draw, already facing a bet/raise, or after
      acting once this round (action can then only come back
      facing a bet). It folds automatically when the turn arrives
@@ -5515,7 +5518,7 @@ function updatePreActionUI(){
   };
   if (heroPreFoldEligible()){
     setBtn(foldBtn, S.preFold ? "fold-sel" : "fold-ready",
-      "フォールド<small>" + (S.preFold ? "✓事前選択中" : "事前選択") + "</small>",
+      "フォールド<small>" + (S.preFold ? "✓予約中" : "予約") + "</small>",
       S.preFold ? "danger pre-sel" : "danger", false, S.preFold);
   } else {
     setBtn(foldBtn, "fold-off", "フォールド", "danger", true, false);
@@ -5524,17 +5527,17 @@ function updatePreActionUI(){
     // first to act post-draw: チェック alone — no fold decision
     // exists when nobody can bet before the hero's turn
     setBtn(patBtn, S.preCheckFold ? "check-sel" : "check-ready",
-      "チェック<small>" + (S.preCheckFold ? "✓選択中" : "事前選択") + "</small>",
+      "チェック<small>" + (S.preCheckFold ? "✓予約中" : "予約") + "</small>",
       S.preCheckFold ? "primary cf-sel" : "primary",
       false, S.preCheckFold);
   } else if (heroPreCheckFoldEligible()){
     setBtn(patBtn, S.preCheckFold ? "checkfold-sel" : "checkfold-ready",
-      "チェック/フォールド<small>" + (S.preCheckFold ? "✓選択中" : "事前選択") + "</small>",
+      "チェック/フォールド<small>" + (S.preCheckFold ? "✓予約中" : "予約") + "</small>",
       S.preCheckFold ? "primary checkfold cf-sel" : "primary checkfold",
       false, S.preCheckFold);
   } else if (heroPrePatEligible()){
     setBtn(patBtn, S.prePat ? "pat-sel" : "pat-ready",
-      "パット<small>" + (S.prePat ? "✓事前選択中" : "事前選択") + "</small>",
+      "パット<small>" + (S.prePat ? "✓予約中" : "予約") + "</small>",
       S.prePat ? "primary pat-sel" : "primary", false, S.prePat);
   } else {
     // never a コール placeholder here: the strip empties on the
@@ -5632,19 +5635,8 @@ function renderHeroCards(selectable){
     };
     box.appendChild(b);
   });
-  const present = slots.filter(Boolean);
-  if (faceDown && present.length > 0){
-    $("heroHandLabel").textContent = "離席中：手札は裏向きです";
-  } else if (present.length === 5){
-    const post = S.phase.includes("ポストドロー") || S.phase.includes("ショーダウン") ||
-      h.drawCount !== null;
-    $("heroHandLabel").innerHTML = post
-      ? "現在の手：<b>" + handName(present) + "</b>"
-      : "手の分類：<b>" + classify(present).label + "</b>";
-  } else if (present.length > 0 && h.inHand && !h.folded &&
-      /ドロー|交換|バーン|配布|リシャッフル/.test(S.phase)){
-    $("heroHandLabel").textContent = "交換カードを待っています…";
-  } else $("heroHandLabel").textContent = "";
+  // No hand-classification text label under the hand: the
+  // cards themselves are shown larger in the space it took.
 }
 /* The wait panel keeps one fixed height; shrink its text until
    big + small both fit inside it (long hand-for-hand / balancing
@@ -5808,7 +5800,7 @@ function heroDecision(ctx){
       if (ctx.toCall > 0){
         // pre-selected fold executes as soon as the turn arrives
         // facing a bet (a raise in between does not cancel it)
-        setWaitMsg("事前選択：フォールド", "");
+        setWaitMsg("アクション予約：フォールド", "");
         sleep(220).then(() => { clearPreActions(); resolve({type:"fold", preSelected:true}); });
         return;
       }
@@ -5821,13 +5813,13 @@ function heroDecision(ctx){
         // to act post-draw the selection was チェック alone (no
         // fold decision existed); otherwise it was チェック/フォールド
         setWaitMsg(ctx.phase === "post" && heroIsFirstPostActor()
-          ? "事前選択：チェック" : "事前選択：チェック/フォールド → チェック", "");
+          ? "アクション予約：チェック" : "アクション予約：チェック/フォールド → チェック", "");
         sleep(220).then(() => resolve({type:"check", preSelected:true}));
         return;
       }
       // a bet/raise is faced: check/fold folds automatically,
       // with no return to normal action selection
-      setWaitMsg("事前選択：チェック/フォールド → フォールド", "");
+      setWaitMsg("アクション予約：チェック/フォールド → フォールド", "");
       sleep(220).then(() => { clearPreActions();
         resolve({type:"fold", preSelected:true}); });
       return;
@@ -6001,8 +5993,8 @@ function heroDrawDecision(){
     row.appendChild(btn); box.appendChild(row);
     const hint = document.createElement("div"); hint.className = "raise-box wait-box";
     hint.innerHTML = '<div class="big">捨てるカードをタップ</div>' +
-      '<div class="small">' + (S.prePat ? "パット事前選択中。そのまま確定できます"
-        : S.discardSel.size ? "事前選択済み。そのまま確定できます"
+      '<div class="small">' + (S.prePat ? "パット予約中。そのまま確定できます"
+        : S.discardSel.size ? "予約済み。そのまま確定できます"
         : "選ばなければパット（交換しない）") + "</div>";
     box.appendChild(hint);
     updateDrawBtn();
@@ -6753,11 +6745,12 @@ function handleBust(p, rankAtBust){
       delay = rf(60000, 210000); // reception and back to a seat, 1-3.5 min
     }
     if (toClose > 0) delay = clamp(delay, 15000, Math.max(15000, toClose - 90000));
+    p.reentryReadyAt = vnow() + delay; // when they will need a seat again
     log("バスト " + p.name + bustWhere + bustPos + "。リエントリー受付へ向かいました。", "sys");
     sleep(delay).then(() => {
       if (S.ended || !p.pendingReentry) return;
-      if (!regOpen()){ p.pendingReentry = false; log(p.name + " は締切のためリエントリーできませんでした。"); return; }
-      p.pendingReentry = false; p.alive = true; giveStartingChips(p); p.reentries++;
+      if (!regOpen()){ p.pendingReentry = false; p.reentryReadyAt = 0; log(p.name + " は締切のためリエントリーできませんでした。"); return; }
+      p.pendingReentry = false; p.reentryReadyAt = 0; p.alive = true; giveStartingChips(p); p.reentries++;
       S.totalEntries++; S.stats.reentryCompleted++;
       p.lastAction = "リエントリー"; p.entryLabel = "リエントリー"; p.entryProcedureDone = false; p.seatProcedurePending = false; p.posLabel = ""; p.inHand = false; p.folded = false; resetVis(p);
       p.pendingSeat = true; p.seatReadyAt = vnow() + rf(30000, 90000); // reception / walk to the table
@@ -6782,23 +6775,72 @@ function handleBust(p, rankAtBust){
    a 4-handed table: 13 = 7/6, 14 = 7/7, 19 = 7/6/6, and the
    8-9 player start runs 7-handed plus a waiting table (1-2
    seated, clock running) until 10 are seated, then donors even
-   it to 5/5. Sizes always differ by at most 1. New entries /
+   it to 5/5. Sizes differ by at most 1 once balanced (a
+   two-seat difference may stand for a few minutes early on,
+   below). New entries /
    re-entries sit at the shortest table; when their arrival is
    what pushes the field past six per table they stay at
    reception until the between-hands move opens the new table
    and donors move over, and they are seated as part of that
-   move. Busts break a table once the field fits six-handed on
-   one fewer table (with a two-seat hysteresis while
-   registration is open, so a table is not broken and reopened
-   by the next entry; after registration closes a 4-handed
-   table is broken into the others instead of being left
-   short). The final table is the exception at 7. All moves
-   happen between hands and take movement time. */
+   move. While registration is open and entries are still
+   coming, a two-seat difference is not balanced at once: the
+   floor waits a few minutes for the next entrant to fill the
+   shortest table (EARLY_BALANCE_GRACE_MS, capped), and only
+   moves a player if nobody arrives, the difference grows, or
+   the close approaches. Busts break a table once the field
+   fits six-handed on one fewer table (with a hysteresis while
+   registration is open -- wider while an entry is expected
+   within a few minutes -- so a table is not broken and
+   reopened by the next entry; after registration closes a
+   4-handed table is broken into the others instead of being
+   left short). The final table is the exception at 7. All
+   moves happen between hands and take movement time. */
 const WAIT_CAP_MS = 5 * 60000;        // max wait from the first player seated
 const WAIT_FOUR_GRACE_MS = 150000;    // max extra wait once 4 are seated (2.5 min)
+/* Early-registration balancing grace: while entries are still
+   coming, a two-seat difference between tables (6/4, 7/5) is
+   left alone for a few minutes instead of moving a player at
+   once -- the next entrant sits at the shortest table and fills
+   it, and the move turns out never to have been needed, which
+   is how a live floor runs the early levels. The grace is
+   capped (about one to two hands at the short table, which
+   keeps playing throughout -- nothing stops), and it does not
+   apply when the difference is three or more, when a table is
+   down to three, when registration is about to close, or when
+   no further entry is expected soon. */
+const EARLY_BALANCE_GRACE_MS = 3 * 60000;
+const EARLY_BALANCE_GRACE_CAP_MS = 5 * 60000;
+const REG_CLOSE_BALANCE_MS = 10 * 60000; // inside this, balance at once
 const startedTables = () => S.tables.filter(t => t.started);
 const waitingTables = () => S.tables.filter(t => !t.started);
 const pendingSeatCount = () => S.players.filter(p => p.pendingSeat).length;
+/* How soon the next player is expected to need a seat: someone
+   already registered and walking to a table, a re-entry on its
+   way back, or the next scheduled new entry. Infinity when
+   registration is closed or no entry is left to come. This is
+   what the early balancing grace waits for -- an entrant sits
+   at the shortest table, so an arrival a few minutes out fills
+   a two-seat difference without anyone being moved. */
+function nextEntryInMs(){
+  if (!regOpen()) return Infinity;
+  let soonest = Infinity;
+  for (const p of S.players){
+    if (p.pendingSeat && !p.inTransit)
+      soonest = Math.min(soonest, Math.max(0, (p.seatReadyAt || 0) - vnow()));
+    if (p.pendingReentry)
+      soonest = Math.min(soonest, p.reentryReadyAt
+        ? Math.max(0, p.reentryReadyAt - vnow()) : 2 * 60000);
+  }
+  const pendingReentries = S.players.filter(p => p.pendingReentry).length;
+  const idx = S.totalEntries + pendingReentries - S.initialCount;
+  const nextAt = S.entrySchedule[idx];
+  if (nextAt !== undefined)
+    soonest = Math.min(soonest,
+      Math.max(0, nextAt * 60000 - (vnow() - S.startV)));
+  return soonest;
+}
+const entriesExpectedSoon = withinMs =>
+  regOpen() && nextEntryInMs() <= withinMs;
 function sixMaxBestPhase(){
   // 6-handed basic operation until the final table is set.
   return !!S.struct && !S.finalTable && !S.ftPhoto;
@@ -6818,7 +6860,12 @@ function desiredTableCount(players){
    While registration is open there is a two-seat hysteresis
    (24 players on five tables stays 5/5/5/5/4 for the entries
    still coming; at 22 it breaks to four tables), so a table
-   is not broken and reopened by the next entry. After
+   is not broken and reopened by the next entry. Early on,
+   while the next entry is expected within a few minutes and
+   the close is not near, the hysteresis widens to four seats
+   (21 on five tables stays and refills instead of breaking
+   and reopening); it narrows back as soon as entries dry up,
+   so a short table is never left standing on a hope. After
    registration closes the hysteresis goes, and a table down
    to 4 breaks into the others (14 left on three tables breaks
    to 7/7) rather than running short-handed beside fuller
@@ -6829,7 +6876,10 @@ function tablePackingDue(){
   const players = seatedTotal() + pendingSeatCount();
   if (S.tables.length <= desiredTableCount(players)) return false;
   const fitSix = (S.tables.length - 1) * TABLE_IDEAL;
-  if (players <= fitSix - (regOpen() ? 2 : 0)) return true;
+  const hysteresis = !regOpen() ? 0
+    : (entriesExpectedSoon(EARLY_BALANCE_GRACE_CAP_MS) &&
+       msToRegClose() > REG_CLOSE_BALANCE_MS) ? 4 : 2;
+  if (players <= fitSix - hysteresis) return true;
   if (!regOpen()){
     const sizes = startedTables().map(t => t.seats.length);
     if (sizes.length && Math.min(...sizes) <= 4) return true;
@@ -7050,7 +7100,32 @@ function updateImbalanceClock(){
   } else S.imbalanceSince = 0;
 }
 function imbalanceDue(){
-  return startedDiff() > balanceTargetDiff();
+  updateImbalanceClock();
+  const sizes = startedTables().map(t => t.seats.length);
+  if (sizes.length < 2) return false;
+  const diff = Math.max(...sizes) - Math.min(...sizes);
+  if (diff <= balanceTargetDiff()) return false;
+  // No grace once registration has closed, the difference is
+  // three or more, a table is down to three, or the close is
+  // near: move a player now.
+  if (!regOpen() || diff >= 3 || Math.min(...sizes) <= 3 ||
+      msToRegClose() <= REG_CLOSE_BALANCE_MS) return true;
+  const nextIn = nextEntryInMs();
+  if (!isFinite(nextIn)) return true; // nobody left to fill the short table
+  // Entries have dried up and none is due soon: waiting would
+  // only leave the tables lopsided for nobody, so move now.
+  if (nextIn > EARLY_BALANCE_GRACE_CAP_MS && entryPaceLow()) return true;
+  // Otherwise wait for the entrant who fills the shortest
+  // table: the standard grace, stretched to cover an arrival
+  // already in sight (plus its walk to the seat) but never
+  // past the cap. Play continues at every table meanwhile;
+  // the tick re-checks and the move happens as soon as the
+  // grace runs out without an arrival.
+  let grace = EARLY_BALANCE_GRACE_MS;
+  if (nextIn <= EARLY_BALANCE_GRACE_CAP_MS)
+    grace = Math.min(EARLY_BALANCE_GRACE_CAP_MS,
+      Math.max(grace, nextIn + 90000));
+  return vnow() - (S.imbalanceSince || vnow()) >= grace;
 }
 /* Live balancing order: movers are taken every other seat
    around the blind order, starting with the player who would be
@@ -10079,20 +10154,21 @@ function endCatchUp(){
   }
   updateDebugMenu();
 }
-/* ---------- debug: jump straight to the FT / heads-up ----------
+/* ---------- debug: jump to 14 left / the FT / heads-up ----------
    Rebuilds the tournament as the endgame it would have become:
    registration closed at the expected final entry count, total
    chips = entries x 30,000 (plus colour-up rounding), stacks
    spread chip-leader to short, and the level advanced to where
-   the average stack is FT-like (~28BB) or heads-up-like
-   (~40BB) -- never backwards from the current level. The FT
-   jump lands on ftPending, so the normal FT procedure runs
-   (seat line-up, 30-minute photo break with the clock stopped,
-   FT-start announcement; the photo break can be skipped with
-   the DBG fast-forward). Requesting a jump mid-hand folds the
-   hero and finishes the hand / procedure in progress at high
-   speed (sleep caps itself while a jump is pending), then the
-   main loop applies the jump between hands. */
+   the average stack matches the stage (~24BB at 14 left over
+   two 7-handed tables, ~28BB at the FT, ~40BB heads-up) --
+   never backwards from the current level. The FT jump lands
+   on ftPending, so the normal FT procedure runs (seat line-up,
+   30-minute photo break with the clock stopped, FT-start
+   announcement; the photo break can be skipped with the DBG
+   fast-forward). Requesting a jump mid-hand folds the hero and
+   finishes the hand / procedure in progress at high speed
+   (sleep caps itself while a jump is pending), then the main
+   loop applies the jump between hands. */
 function debugJumpAvailable(){
   return !!(S.started && !S.ended && S.struct && !S.preStart &&
     !catchUp && hero().alive);
@@ -10102,7 +10178,8 @@ function requestDebugJump(kind){
   S.debugJumpPending = kind;
   setDebugMenuOpen(false);
   dbgEvent("DBGジャンプ要求：" +
-    (kind === "ft" ? "いきなりFT（7名）" : "いきなりヘッズアップ（2名）"));
+    (kind === "r14" ? "いきなり残り14人（14名）"
+      : kind === "ft" ? "いきなりFT（7名）" : "いきなりヘッズアップ（2名）"));
   clearPreActions();
   if (S.heroHandActive && hero().inHand && !hero().folded){
     S.heroAwayHand = true; // this hand is folded away
@@ -10114,7 +10191,8 @@ function requestDebugJump(kind){
         S.heroResolve({type:"fold", away:true});
     }
   }
-  setPhase(kind === "ft" ? "ファイナルテーブルへ移行します…"
+  setPhase(kind === "r14" ? "残り14人へ移行します…"
+    : kind === "ft" ? "ファイナルテーブルへ移行します…"
     : "ヘッズアップへ移行します…");
   setWaitMsg("DBGジャンプ",
     "進行中のハンド／手順を終えて、すぐに移行します…");
@@ -10140,7 +10218,7 @@ function debugPile(amount){
   return pile;
 }
 function applyDebugJump(kind){
-  const n = kind === "ft" ? FT_SIZE : 2;
+  const n = kind === "r14" ? 14 : kind === "ft" ? FT_SIZE : 2;
   S.debugJumpPending = null;
   // final field: registration closed at the expected total
   S.totalEntries = Math.max(S.totalEntries, S.entryTarget || 77);
@@ -10148,7 +10226,7 @@ function applyDebugJump(kind){
   let totalChipsTarget = S.totalEntries * START_STACK +
     (S.colorUpAdjustment || 0);
   // level where the average stack matches the stage, never back
-  const targetAvgBB = kind === "ft" ? 28 : 40;
+  const targetAvgBB = kind === "r14" ? 24 : kind === "ft" ? 28 : 40;
   let level = Math.max(S.level, S.struct.regClose + 1), bestDiff = Infinity;
   for (let lv = level; lv <= 32; lv++){
     const avgBB = totalChipsTarget / n / blindsAt(lv)[1];
@@ -10198,7 +10276,19 @@ function applyDebugJump(kind){
   totalChipsTarget = Math.floor(totalChipsTarget / unit) * unit;
   S.colorUpAdjustment = totalChipsTarget - S.totalEntries * START_STACK;
   let shares;
-  if (kind === "ft"){
+  if (kind === "r14"){
+    // 14 left: a clear leader (~50BB at the target average), a
+    // middle pack around the average, and a short tail down to
+    // a few BB; the hero sits in the middle of the spread
+    shares = [0.165, 0.13, 0.108, 0.094, 0.084, 0.075, 0.066,
+      0.058, 0.05, 0.043, 0.036, 0.029, 0.023, 0.017]
+      .map(s => s * rf(0.85, 1.15)).sort((a, b) => b - a);
+    const sum = shares.reduce((a, b) => a + b, 0);
+    shares = shares.map(s => s / sum);
+    const heroIdx = ri(3, 9);
+    const heroShare = shares.splice(heroIdx, 1)[0];
+    shares = [heroShare].concat(shuffleArr(shares));
+  } else if (kind === "ft"){
     shares = [0.295, 0.215, 0.165, 0.13, 0.09, 0.06, 0.045]
       .map(s => s * rf(0.85, 1.15)).sort((a, b) => b - a);
     const sum = shares.reduce((a, b) => a + b, 0);
@@ -10216,14 +10306,29 @@ function applyDebugJump(kind){
   const diff = totalChipsTarget - stacks.reduce((a, b) => a + b, 0);
   const leaderIdx = stacks.indexOf(Math.max(...stacks));
   stacks[leaderIdx] += diff;
-  // everyone else is out; the seated players are redrawn 1-7
-  const seatNos = shuffleArr([1, 2, 3, 4, 5, 6, 7]).slice(0, n)
-    .sort((a, b) => a - b);
-  const seatOf = new Map();
-  shuffleArr(seated.slice()).forEach((pl, i) => seatOf.set(pl.id, seatNos[i]));
+  // everyone else is out; the seated players are redrawn 1-7.
+  // At 14 left that is two 7-handed tables (the 6max-best split
+  // for 14): the hero's table keeps the hero and the first six
+  // opponents (current-table faces first, from the pool order),
+  // the other seven form the second table.
+  const groups = kind === "r14"
+    ? [seated.slice(0, 7), seated.slice(7)] : [seated];
+  const otherTable = S.tables.find(t => t.id !== S.heroTableId);
+  const groupTableIds = kind === "r14"
+    ? [S.heroTableId, otherTable ? otherTable.id : S.heroTableId + 1]
+    : [S.heroTableId];
+  const seatOf = new Map(), tableOf = new Map();
+  groups.forEach((group, gi) => {
+    const seatNos = shuffleArr([1, 2, 3, 4, 5, 6, 7])
+      .slice(0, group.length).sort((a, b) => a - b);
+    shuffleArr(group.slice()).forEach((pl, i) => {
+      seatOf.set(pl.id, seatNos[i]);
+      tableOf.set(pl.id, groupTableIds[gi]);
+    });
+  });
   S.players.forEach(pl => {
     const idx = seated.indexOf(pl);
-    pl.pendingSeat = false; pl.pendingReentry = false;
+    pl.pendingSeat = false; pl.pendingReentry = false; pl.reentryReadyAt = 0;
     pl.inTransit = null; pl.inHand = false; pl.folded = false;
     pl.cards = []; pl.posLabel = ""; pl.posCat = ""; pl.lastAction = "";
     pl.entryLabel = ""; pl.betRound = 0; pl.contrib = 0;
@@ -10237,7 +10342,7 @@ function applyDebugJump(kind){
     pl.drawCount = null; pl.showCards = false; pl.wasAggressor = false;
     if (idx >= 0){
       pl.alive = true; pl.entered = true;
-      pl.tableId = S.heroTableId;
+      pl.tableId = tableOf.get(pl.id);
       pl.seatNo = seatOf.get(pl.id);
       pl.seatedAt = vnow() - rf(20, 50) * 60000;
       pl.stack = stacks[idx];
@@ -10249,41 +10354,56 @@ function applyDebugJump(kind){
     resetVis(pl);
   });
   S.heroMaxStack = Math.max(S.heroMaxStack, hero().stack);
-  const seats = seated.map(pl => pl.id)
-    .sort((a, b) => S.players[a].seatNo - S.players[b].seatNo);
-  const btnIdx = ri(0, seats.length - 1);
-  const btnP = S.players[seats[btnIdx]];
-  S.tables = [{id:S.heroTableId, seats,
-    buttonId:seats[(btnIdx + seats.length - 1) % seats.length],
-    nextButtonId:btnP.id, buttonSeatNo:btnP.seatNo,
-    buttonPlayerId:null, buttonDecisionPending:false,
-    buttonRevealed:true, deadSbNext:false, lastBlindIds:null,
-    started:true, waitingSince:0, fourSince:0, crossedBreak:false,
-    deckReady:true, nextHandAt:vnow(),
-    nextDealerAt:vnow() + rf(60, 90) * 60000, dealerChangeUntil:0}];
+  let btnP = null;
+  S.tables = groups.map((group, gi) => {
+    const seats = group.map(pl => pl.id)
+      .sort((a, b) => S.players[a].seatNo - S.players[b].seatNo);
+    const btnIdx = ri(0, seats.length - 1);
+    const tableBtnP = S.players[seats[btnIdx]];
+    if (gi === 0) btnP = tableBtnP;
+    return {id:groupTableIds[gi], seats,
+      buttonId:seats[(btnIdx + seats.length - 1) % seats.length],
+      nextButtonId:tableBtnP.id, buttonSeatNo:tableBtnP.seatNo,
+      buttonPlayerId:null, buttonDecisionPending:false,
+      buttonRevealed:true, deadSbNext:false, lastBlindIds:null,
+      started:true, waitingSince:0, fourSince:0, crossedBreak:false,
+      deckReady:true,
+      // the other table is mid-hand when the jump lands: its
+      // next abstract hand resolves a little later, not at once
+      nextHandAt:gi === 0 ? vnow() : vnow() + rf(45000, 100000),
+      nextDealerAt:vnow() + rf(60, 90) * 60000, dealerChangeUntil:0};
+  });
   btnDiscSnapNext = true;
   const [sb, bb, ante] = curBlinds();
   const avg = Math.round(totalChipsTarget / n);
   if (kind === "ft"){
     S.ftPending = true; S.finalTable = false; S.ftPlayers = [];
+  } else if (kind === "r14"){
+    S.ftPending = false; S.finalTable = false; S.ftPlayers = [];
   } else {
     S.ftPending = false; S.finalTable = true; S.ftPlayers = [];
   }
   dbgEvent("DBGジャンプ完了：" +
-    (kind === "ft" ? "ファイナルテーブル 7名" : "ヘッズアップ 2名") +
+    (kind === "r14" ? "残り14名（2卓）"
+      : kind === "ft" ? "ファイナルテーブル 7名" : "ヘッズアップ 2名") +
     " Lv" + level + " ブラインド" + fmt(sb) + "-" + fmt(bb) +
     "／アンティ" + fmt(ante) + " 総チップ" + fmt(totalChipsTarget) +
     "（" + S.totalEntries + "エントリー）平均" + fmt(avg) +
     "（" + (avg / bb).toFixed(1) + "BB）");
-  dbgEvent("スタック " + seats.map(id => {
-    const pl = S.players[id];
-    return "#" + pl.seatNo + " " + dbgName(pl) + " " + fmt(pl.stack) +
-      "（" + (pl.stack / bb).toFixed(1) + "BB）";
-  }).join(" / ") + " BTN #" + btnP.seatNo + " " + dbgName(btnP));
-  log(kind === "ft" ? "ファイナルテーブル確定（7名）。" : "ヘッズアップ開始。", "sys");
-  setPhase(kind === "ft" ? "ファイナルテーブル確定（7名）"
+  dbgEvent("スタック " + S.tables.map(t =>
+    "T" + (t.id + 1) + " " + t.seats.map(id => {
+      const pl = S.players[id];
+      return "#" + pl.seatNo + " " + dbgName(pl) + " " + fmt(pl.stack) +
+        "（" + (pl.stack / bb).toFixed(1) + "BB）";
+    }).join(" / ")).join(" | ") +
+    " BTN #" + btnP.seatNo + " " + dbgName(btnP));
+  log(kind === "r14" ? "残り14名（2卓）。"
+    : kind === "ft" ? "ファイナルテーブル確定（7名）。" : "ヘッズアップ開始。", "sys");
+  setPhase(kind === "r14" ? "残り14名（2卓）"
+    : kind === "ft" ? "ファイナルテーブル確定（7名）"
     : "ヘッズアップ開始（残り2名）");
-  setWaitMsg(kind === "ft" ? "ファイナルテーブル" : "ヘッズアップ",
+  setWaitMsg(kind === "r14" ? "残り14名"
+    : kind === "ft" ? "ファイナルテーブル" : "ヘッズアップ",
     "Lv" + level + "（" + fmt(sb) + "-" + fmt(bb) + "／アンティ" +
     fmt(ante) + "）、平均スタック " + fmt(avg) + "（" +
     (avg / bb).toFixed(1) + "BB）、あなたのスタックは " +
@@ -11136,7 +11256,8 @@ function updateDebugMenu(){
   $("debugRevealState").textContent = debugReveal ? "ON" : "OFF";
   $("debugBtn").classList.toggle("reveal-on", debugReveal);
   const jumpOk = debugJumpAvailable() && !S.debugJumpPending;
-  const ftBtn = $("debugFtBtn"), huBtn = $("debugHuBtn");
+  const r14Btn = $("debugR14Btn"), ftBtn = $("debugFtBtn"), huBtn = $("debugHuBtn");
+  if (r14Btn) r14Btn.disabled = !jumpOk;
   if (ftBtn) ftBtn.disabled = !jumpOk;
   if (huBtn) huBtn.disabled = !jumpOk;
   if (debugLogOpen) renderDebugLog();
@@ -11164,6 +11285,7 @@ $("debugFfBtn").addEventListener("click", () => {
 });
 $("debugRevealBtn").addEventListener("click", () => setDebugReveal(!debugReveal));
 $("debugLogBtn").addEventListener("click", () => setDebugLogOpen(!debugLogOpen));
+$("debugR14Btn").addEventListener("click", () => requestDebugJump("r14"));
 $("debugFtBtn").addEventListener("click", () => requestDebugJump("ft"));
 $("debugHuBtn").addEventListener("click", () => requestDebugJump("hu"));
 document.addEventListener("click", e => {
@@ -11239,6 +11361,11 @@ if (TEST){
     posLabels:Object.fromEntries(S.players.filter(pl => pl.alive)
       .map(pl => [pl.id, pl.posLabel])),
     startedDiff:startedDiff(), balanceTargetDiff:balanceTargetDiff(),
+    imbalanceDue:imbalanceDue(),
+    imbalanceWaitMin:S.imbalanceSince
+      ? +((vnow() - S.imbalanceSince) / 60000).toFixed(2) : 0,
+    nextEntryInMin:isFinite(nextEntryInMs())
+      ? +(nextEntryInMs() / 60000).toFixed(2) : null,
     sixMaxBestPhase:sixMaxBestPhase(), earlyShortTablePhase:sixMaxBestPhase(), peakFillPhase:false,
     tablePackingDue:tablePackingDue(),
     desiredTables:desiredTableCount(seatedTotal() + pendingSeatCount()),
@@ -12837,7 +12964,10 @@ if (TEST){
       discardMarks:document.querySelectorAll(".hcard.discard").length,
       shown:document.querySelectorAll(".showcards").length,
       heroAct:$("heroAct").textContent, hsAct:$("hsAct").textContent,
-      handLabel:$("heroHandLabel").textContent,
+      handLabel:null, // no hand-classification label under the hero cards
+      heroCardRect:(()=>{const c=document.querySelector("#heroCards .hcard");
+        if (!c) return null; const r=c.getBoundingClientRect();
+        return {w:+r.width.toFixed(1), h:+r.height.toFixed(1)};})(),
       drawCounts:order.map(p => p.drawCount), lastActions:order.map(p => p.lastAction)}};
   };
   /* TDA RP-25 stub-shortage cases, run through the same plan /
