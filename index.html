@@ -1028,7 +1028,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-29-post-draw-rebuild</p>
+    <p class="build-tag">build 2026-12-29-post-87542-raise-fix</p>
 
   </section>
 
@@ -4291,8 +4291,12 @@ function aiPostDraw(p, ctx){
   const score = madeScore(p.cards);
   const top = ev.cat === 0 ? ev.ranks[0] : 99;      // 7..14, 99 = pair or worse
   const second = ev.cat === 0 ? ev.ranks[1] : 99;
-  const strong8 = top === 8 && second <= 6;          // 86-low or better
-  const weak8 = top === 8 && second >= 7;            // 87-low
+  const third = ev.cat === 0 ? ev.ranks[2] : 99;
+  // 87542-class is a strong 8-low, not a weak one: it loses only
+  // to 7-lows and 86/85-lows, so it value-raises like 86-low.
+  // Only 876-low (second 7, third 6) counts as the weak 8-low.
+  const strong8 = top === 8 && (second <= 6 || (second === 7 && third <= 5));
+  const weak8 = top === 8 && !strong8;               // 876-low
   const good9 = top === 9 && second <= 6;            // 96-low or better
   const g = gambleIntensity(p);
   const maxTo = p.betRound + p.stack;
@@ -4502,8 +4506,8 @@ function aiPostDraw(p, ctx){
   // small re-raise bluff slice
   if (p.betRound > 0 && (ctx.raises || 0) >= 1){
     let raiseP = 0, contP;
-    if (top <= 7 || strong8){ raiseP = [0.82, 0.68, 0.45][skill]; contP = 0.98; }
-    else if (weak8){ raiseP = [0.08, 0.14, 0.22][skill]; contP = frac > 2.2 ? 0.55 : 0.92; }
+    if (top <= 7 || strong8){ raiseP = [0.82, 0.7, 0.55][skill]; contP = 0.98; }
+    else if (weak8){ raiseP = [0.38, 0.34, 0.3][skill]; contP = frac > 2.2 ? 0.55 : 0.92; }
     else if (top === 9){
       raiseP = [0.03, 0.07, 0.15][skill];
       contP = clamp(0.62 - frac * 0.16 + pers.station * 0.18
@@ -4514,7 +4518,9 @@ function aiPostDraw(p, ctx){
       contP = [0.04, 0.14, 0.4][skill] + Math.max(0, pers.station) * 0.15;
     }
     else { raiseP = 0.05 * bluffScale; contP = [0.02, 0.08, 0.25][skill]; }
-    raiseP = clamp(raiseP + pers.aggro * 0.08, 0, 0.95);
+    // passive types still raise near-nuts: personality bends the
+    // value-raise line, it does not flip it into a call-stop
+    raiseP = clamp(raiseP + pers.aggro * 0.08 * (pers.aggro < 0 && top <= 8 ? 0.45 : 1), 0, 0.95);
     if (rnd() < raiseP)
       return raiseWith([[.75,2],[1,2],[1.5,1]], shallow ? 0.6 : 0.15);
     return rnd() < contP ? {type:"call"} : {type:"fold"};
@@ -4523,49 +4529,62 @@ function aiPostDraw(p, ctx){
   // raise (polar) before the call/fold line
   let raiseP = 0, raiseAllinP = 0;
   if (selfPat && bettorDraw > 0 && isOOP){
-    // check-raise: 7-lows for value, some 8-lows, a few percent
-    // of T-lows as the bluff slice; 9-lows just call
-    if (top <= 7) raiseP = [0.85, 0.7, 0.45][skill];
-    else if (top === 8) raiseP = [0.25, 0.3, 0.35][skill];
+    // check-raise: 7-lows and strong 8-lows (87542-class) for
+    // value, weak 8-lows mixed, a few percent of T-lows as the
+    // bluff slice; 9-lows just call. Skill drift runs downward
+    // from the reference line (mid/beginner under-raise), never
+    // above it.
+    if (top <= 7) raiseP = [0.85, 0.72, 0.55][skill];
+    else if (strong8) raiseP = [0.82, 0.7, 0.55][skill];
+    else if (weak8) raiseP = [0.55, 0.5, 0.42][skill];
     else if (top === 9) raiseP = [0, 0.04, 0.14][skill];
     else if (top === 10) raiseP = 0.05 * bluffScale;
     else raiseP = 0.02 * bluffScale;
   } else if (selfPat && bettorDraw > 0 && isIP){
-    // facing a lead: raise only 7-lows and 86-low or better
-    // (all-in), call with 87-lows, fold the rest by size
-    if (top <= 7 || strong8){ raiseP = [0.85, 0.7, 0.5][skill]; raiseAllinP = 0.8; }
-    else if (weak8) raiseP = [0.1, 0.16, 0.25][skill];
+    // facing a lead: raise 7-lows and strong 8-lows for value
+    // (87542-class included; shove less often than 86-low+),
+    // weak 8-lows mixed, fold the rest by size
+    if (top <= 7 || (top === 8 && second <= 6)){
+      raiseP = [0.85, 0.72, 0.55][skill]; raiseAllinP = 0.8;
+    } else if (strong8){ raiseP = [0.8, 0.68, 0.55][skill]; raiseAllinP = 0.35; }
+    else if (weak8) raiseP = [0.48, 0.44, 0.38][skill];
     else if (top === 10 && second >= 9) raiseP = 0.03 * bluffScale;
     else if (top <= 9) raiseP = [0, 0.04, 0.14][skill];
   } else if (!selfPat && bettorDraw > 0 && isOOP){
-    // draw vs draw check-raise: 7-lows mostly, 8-lows mixed,
-    // bluff candidates rarely; 9-lows check-call
-    if (top <= 7) raiseP = [0.75, 0.62, 0.42][skill];
-    else if (top === 8) raiseP = [0.35, 0.4, 0.45][skill];
+    // draw vs draw check-raise: 7-lows and strong 8-lows
+    // mostly, weak 8-lows mixed, bluff candidates rarely;
+    // 9-lows check-call
+    if (top <= 7) raiseP = [0.78, 0.66, 0.52][skill];
+    else if (strong8) raiseP = [0.76, 0.65, 0.52][skill];
+    else if (weak8) raiseP = [0.52, 0.47, 0.4][skill];
     else if (top === 9) raiseP = [0, 0.05, 0.16][skill];
     else if (top === 10) raiseP = 0.03 * bluffScale;
     else raiseP = 0.07 * bluffScale;
   } else if (!selfPat && bettorDraw > 0 && isIP){
     // facing an out-of-position lead: raise 7/8-lows and a
     // bluff slice, call or fold the middle
-    if (top <= 7) raiseP = [0.7, 0.58, 0.4][skill];
-    else if (strong8) raiseP = [0.55, 0.5, 0.42][skill];
-    else if (weak8) raiseP = [0.25, 0.3, 0.35][skill];
+    if (top <= 7) raiseP = [0.74, 0.62, 0.5][skill];
+    else if (strong8) raiseP = [0.72, 0.62, 0.52][skill];
+    else if (weak8) raiseP = [0.5, 0.46, 0.4][skill];
     else if (top === 9) raiseP = [0, 0.05, 0.16][skill];
     else if (top === 10) raiseP = 0.03 * bluffScale;
     else raiseP = 0.09 * bluffScale;
   } else {
     // pat bettor or pat vs pat: value-raise the top, little else
-    if (top <= 7) raiseP = [0.8, 0.65, 0.45][skill];
-    else if (strong8) raiseP = [0.6, 0.5, 0.4][skill];
-    else if (weak8) raiseP = [0.3, 0.32, 0.35][skill];
+    if (top <= 7) raiseP = [0.82, 0.7, 0.55][skill];
+    else if (strong8) raiseP = [0.8, 0.68, 0.55][skill];
+    else if (weak8) raiseP = [0.54, 0.49, 0.42][skill];
     else if (top === 9) raiseP = [0.05, 0.1, 0.2][skill];
     else raiseP = 0.04 * bluffScale;
   }
   if (top >= 10) raiseP *= clamp(1.2 / (frac + 0.2), 0.25, 1); // bluff-raise less into big bets
   if ((ctx.raises || 0) >= 2) raiseP *= top <= 7 ? 0.7 : 0.35;
   if (multiway) raiseP *= top <= 8 ? 0.6 : 0.15;
-  raiseP = clamp(raiseP + pers.aggro * [0.05, 0.09, 0.13][skill]
+  // passive personality only bends a value raise (top <= 8)
+  // partway toward a call; aggressive types raise in full
+  const aggroRaiseAdj = pers.aggro * [0.05, 0.09, 0.13][skill]
+    * (pers.aggro < 0 && top <= 8 ? 0.45 : 1);
+  raiseP = clamp(raiseP + aggroRaiseAdj
     - bub.aggro * 0.02, 0, 0.96) * (S.handForHand ? 0.85 : 1);
   if (rnd() < raiseP)
     return raiseWith(top <= 8 ? [[.75,2],[1,3],[1.5,2]] : [[1,2],[1.5,2]],
