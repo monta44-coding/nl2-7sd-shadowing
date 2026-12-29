@@ -986,7 +986,7 @@ try{
         <li>ディーラーのシャッフル・ピッチング、席移動、バランシング、ブレイク、ディーラー交代まで、ライブと同じ時間がかかります。</li>
         <li>自分の番で90秒以上考えると、クロックをかけられることがあります。クロックで自動フォールドしたら離席モードになり、「戻る」で次ハンドから復帰します。</li>
         <li>離席はできますが、ブラインドとアンティは引かれ続けます。チップ放棄でシートアウトもできます。</li>
-        <li>開始は5〜12名で、卓は6名を基本に回します（28名なら6/6/6/5/5）。ファイナルテーブルは7名。残り8名はハンドフォーハンドで、クロックは止まり1ハンド終わるごとにタイマーが2分進みます。FT確定後は30分間の写真撮影タイムが入ります。</li>
+        <li>開始は5〜12名。序盤は5人卓が基本で、新しい卓は5人集まるまで着席して開始を待ちます。エントリーが落ち着いてきたら卓を6〜7人へ寄せます（28名なら6/6/6/5/5）。ファイナルテーブルは7名。残り8名はハンドフォーハンドで、クロックは止まり1ハンド終わるごとにタイマーが2分進みます。FT確定後は30分間の写真撮影タイムが入ります。</li>
       </ul>
     </div>
 
@@ -1030,7 +1030,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-29-early-balance-grace-r14</p>
+    <p class="build-tag">build 2026-12-30-early-five-wait-consolidate</p>
 
   </section>
 
@@ -1568,7 +1568,7 @@ const S = {
     waitingOpened:0, waitingResolved:0, balanceMoves:0, tableBreaks:0, earlyTablesOpened:0,
     drawNormal:0, drawCaseA:0, drawCaseB:0, drawCaseC:0, drawReshuffles:0, drawBurns:0,
     chipChanges:0, chipExchanges:0, colorUps:0},
-  entryTimes:[], imbalanceSince:0, balanceLog:[], transits:[], balanceTrace:[], moveSeq:0, dbgLog:[],
+  entryTimes:[], imbalanceSince:0, consolidated:false, balanceLog:[], transits:[], balanceTrace:[], moveSeq:0, dbgLog:[],
   entrySchedule:[], entryPlan:null, heroHandActive:false, heroJoinWaitUntil:0, dealerLog:[], heroDealerGreetPending:false,
   handNo:0, heroHands:0, heroMaxStack:START_STACK,
   pot:0, phase:"", actingId:-1,
@@ -4814,8 +4814,8 @@ function renderStatus(){
   const dist = sizes.length <= 5 ? sizes.join("/")
     : Math.min(...sizes) === Math.max(...sizes) ? sizes[0] + "名"
     : Math.min(...sizes) + "–" + Math.max(...sizes) + "名";
-  // a waiting table shows as e.g. "2卓 7/1待ち" (also early on,
-  // for the 8-9 player field waiting to reach 10)
+  // a waiting table shows as e.g. "2卓 5/3待ち" (early on, the
+  // second table seated and waiting for five to gather)
   const waitMark = S.tables.some(t => !t.started && t.seats.length &&
       !S.transits.some(tr => !tr.arrived && tr.to.id === t.id)) ? "待ち" : "";
   const transitMark = inTransit ? " 移動中" + inTransit + "名" : "";
@@ -6764,31 +6764,44 @@ function handleBust(p, rankAtBust){
   }
   S.balancePending = true;
 }
-/* ---------- tables: 6max-best operation, balancing ----------
-   The basic table is 6-handed for the whole tournament (the
-   live field ran 28 players as 6/6/6/5/5 over five tables, not
-   7/7/7/7 over four). A new table opens as soon as the players
-   present exceed six per table, provided the split still
-   averages at least 5 a table: 15 = 5/5/5, 20 = 5x4, 25 = 5x5,
-   28 = 6/6/6/5/5, 31 = 6/5/5/5/5/5, 37 opens a seventh table.
+/* ---------- tables: early 5-handed, then 6max-best ----------
+   The live floor starts 5-handed: the first table plays with
+   five, and the next entrants sit at a new table and wait --
+   seated, clock running, no button decision -- until five have
+   gathered there and it starts (5 + waiting 1-4, then 5/5,
+   5/5 + waiting, 5/5/5, ...). While registration is open and
+   entries are still coming briskly (the early five phase,
+   earlyFivePhase) newcomers never pack a running table past
+   five; they fill the waiting table first, and a short running
+   table (a bust) is refilled to five. A waiting table that
+   cannot gather five in reasonable time -- the wait caps
+   below, entries drying up, the close approaching -- is
+   resolved instead of stranding its players: one or two
+   waiting players join the running tables (6-7 handed), three
+   or four start short-handed as they are.
+   Once about three tables are running and new entries have
+   settled (updateConsolidation, a one-way latch), the floor
+   consolidates toward 6max-best: the waiting table dissolves
+   into the others, tables fill toward six (seven at most),
+   excess tables break, and a new table opens only when the
+   field passes six a table with an average of at least five
+   (desiredTableCount: 15 = 5/5/5, 20 = 5x4, 25 = 5x5,
+   28 = 6/6/6/5/5, 31 = 6/5/5/5/5/5, 37 opens a seventh).
    Below that average the deviation is upward instead of making
-   a 4-handed table: 13 = 7/6, 14 = 7/7, 19 = 7/6/6, and the
-   8-9 player start runs 7-handed plus a waiting table (1-2
-   seated, clock running) until 10 are seated, then donors even
-   it to 5/5. Sizes differ by at most 1 once balanced (a
-   two-seat difference may stand for a few minutes early on,
-   below). New entries /
-   re-entries sit at the shortest table; when their arrival is
-   what pushes the field past six per table they stay at
-   reception until the between-hands move opens the new table
-   and donors move over, and they are seated as part of that
-   move. While registration is open and entries are still
-   coming, a two-seat difference is not balanced at once: the
-   floor waits a few minutes for the next entrant to fill the
-   shortest table (EARLY_BALANCE_GRACE_MS, capped), and only
-   moves a player if nobody arrives, the difference grows, or
-   the close approaches. Busts break a table once the field
-   fits six-handed on one fewer table (with a hysteresis while
+   a 4-handed table: 13 = 7/6, 14 = 7/7, 19 = 7/6/6. Sizes
+   differ by at most 1 once balanced (a two-seat difference may
+   stand for a few minutes early on, below). In the
+   consolidated phase, when a newcomer's arrival is what pushes
+   the field past six per table they stay at reception until
+   the between-hands move opens the new table and donors move
+   over, and they are seated as part of that move. While
+   registration is open and entries are still coming, a
+   two-seat difference is not balanced at once: the floor waits
+   a few minutes for the next entrant to fill the shortest
+   table (EARLY_BALANCE_GRACE_MS, capped), and only moves a
+   player if nobody arrives, the difference grows, or the close
+   approaches. Busts break a table once the field fits
+   six-handed on one fewer table (with a hysteresis while
    registration is open -- wider while an entry is expected
    within a few minutes -- so a table is not broken and
    reopened by the next entry; after registration closes a
@@ -6871,7 +6884,12 @@ function desiredTableCount(players){
    to 7/7) rather than running short-handed beside fuller
    tables. */
 function tablePackingDue(){
-  if (!S.struct || S.tables.some(t => t.waitingForTen)) return false;
+  // In the early five phase the extra table is deliberate (a
+  // waiting table gathering its five, running tables held at
+  // five): nothing is broken back. Consolidation is what
+  // reduces the table count toward 6-7 handed.
+  if (!S.struct || earlyFivePhase()) return false;
+  if (S.tables.some(t => t.waitingForFive)) return false;
   if (S.tables.length < 2) return false;
   const players = seatedTotal() + pendingSeatCount();
   if (S.tables.length <= desiredTableCount(players)) return false;
@@ -6929,7 +6947,7 @@ function newTableSeatingComplete(t){
 function startTable(t){
   if (!t || t.started) return;
   t.started = true; t.waitingSince = 0; t.fourSince = 0; t.crossedBreak = false;
-  t.waitingForTen = false;
+  t.waitingForFive = false;
   // The deck is NOT ready to deal from: the button is decided
   // by announcement only (runButtonDecisionIfNeeded at the
   // hero's table; inside the set-up window elsewhere) -- no
@@ -7062,29 +7080,78 @@ function entryPaceLow(){
       !S.players.some(p => p.pendingReentry)) return true; // nothing coming for a while
   return false;
 }
+/* Early five phase: registration open, entries still coming
+   briskly, the floor has not yet consolidated. Running tables
+   are held at five and a new table waits seated until five
+   have gathered (seatPlayer). Ends for good at consolidation
+   or when registration closes. */
+function earlyFivePhase(){
+  return !!S.struct && regOpen() && !S.consolidated &&
+    !S.finalTable && !S.ftPhoto;
+}
+/* Consolidation latch: once about three tables are running and
+   new entries have settled -- the rush is over, roughly a
+   quarter hour in with only a few entries in the last ten
+   minutes, or no entry due for a while, or the close is near
+   -- the floor stops opening 5-handed tables and consolidates
+   toward 6max-best: waiting tables dissolve into the others,
+   tables fill to 6-7, excess tables break (tablePackingDue).
+   One-way: a later entry rush never reopens the five phase. */
+function updateConsolidation(){
+  if (S.consolidated || !S.started || !S.struct) return;
+  const elapsedMin = (vnow() - S.startV) / 60000;
+  const driedUp = nextEntryInMs() > 7 * 60000;
+  const settled = !regOpen() || msToRegClose() <= REG_CLOSE_BALANCE_MS
+    || (elapsedMin >= 15 && recentEntryCount(10 * 60000) <= 4)
+    || (elapsedMin >= 10 && driedUp);
+  if (!settled) return;
+  // about three tables first -- unless entries have dried up
+  // or registration is over, when even two tables consolidate
+  if (startedTables().length < 3 && regOpen() && !driedUp) return;
+  S.consolidated = true;
+  dbgEvent("卓編成 6maxBestへ寄せ開始（開始卓" + startedTables().length +
+    "卓・経過" + Math.round(elapsedMin) + "分）");
+  log("エントリーが落ち着いてきたため、卓を6〜7人へ寄せていきます。", "sys");
+}
 function waitingResolutionDue(t){
   if (!t || t.started || t.seats.length === 0) return false;
   if (t.seats.length >= NEW_TABLE_START) return false; // startTable handles it
-  // 8-9 player field: the waiting table (1-2 seated beside a
-  // 7-handed table) holds until 10 are seated, then donors even
-  // it to 5/5. Resolving earlier would force a 4-handed table.
-  // The reg-close arm is a safety net that entry pace makes
-  // practically unreachable (10 seated within the first minutes).
-  if (t.waitingForTen) return seatedTotal() >= 10 || !regOpen();
-  if (sixMaxBestPhase()) return true; // no other waiting table: resolve at once
+  // The table waits for its five only while gathering is
+  // realistic. Consolidation, the close, or a break resolves
+  // it at once; otherwise the wait caps below keep anyone from
+  // being stranded when entries dry up (planWaitingResolution:
+  // 1-2 waiting join the running tables, 3-4 start as they are).
   if (!regOpen()) return true;
   if (S.level >= S.struct.regClose) return true; // final level: no waiting table left
+  if (msToRegClose() <= REG_CLOSE_BALANCE_MS) return true; // close is near
+  if (S.consolidated){
+    // Dissolving into the running tables (6-7 handed) or
+    // starting three-plus with donors happens at once. The one
+    // case given a little longer is a small field that would
+    // have to split evenly with donors (7+1 -> 4/4): entries
+    // may still bring it to 5/5 first, capped like any wait.
+    const capacity = startedTables().reduce((a, x) =>
+      a + Math.max(0, TABLE_MAX - x.seats.length), 0);
+    if (t.seats.length >= 3 || capacity >= t.seats.length) return true;
+    return vnow() - (t.waitingSince || vnow()) >= WAIT_CAP_MS;
+  }
   if (t.crossedBreak || S.pendingBreak) return true; // do not carry it over a break
-  const capacity = startedTables().reduce((a, x) => a + Math.max(0, TABLE_MAX - x.seats.length), 0);
-  if (capacity >= t.seats.length && startedTables().length) return true; // everyone fits elsewhere
   const waited = vnow() - (t.waitingSince || vnow());
-  // Hard caps, whichever comes first; entry momentum never extends
-  // them, and later entrants never reset waitingSince/fourSince.
+  // Hard caps, whichever comes first; later entrants never reset
+  // waitingSince/fourSince. The one extension: an entrant about
+  // to sit (the fifth, visibly on their way) is not pre-empted
+  // by the cap -- the table gathers its five instead, bounded
+  // by an absolute cap two minutes past WAIT_CAP_MS.
+  const entrantImminent = nextEntryInMs() <= 90000 &&
+    waited < WAIT_CAP_MS + 120000;
   if (t.seats.length >= NEW_TABLE_START - 1 &&
-      vnow() - (t.fourSince || t.waitingSince || vnow()) >= WAIT_FOUR_GRACE_MS)
-    return true; // 4 seated: a 5th within ~2.5 min or a donor moves over
-  if (waited >= WAIT_CAP_MS) return true; // 1-3 seated: ~5 min from the first
+      vnow() - (t.fourSince || t.waitingSince || vnow()) >= WAIT_FOUR_GRACE_MS &&
+      !entrantImminent)
+    return true; // 4 seated: a 5th within ~2.5 min or it starts with four
+  if (waited >= WAIT_CAP_MS && !entrantImminent)
+    return true; // 1-3 seated: ~5 min from the first
   if (waited >= 3.5 * 60000 && entryPaceLow()) return true; // entries have dried up
+  if (waited >= 2.5 * 60000 && nextEntryInMs() > 7 * 60000) return true;
   return false;
 }
 function balanceTargetDiff(){
@@ -7407,8 +7474,14 @@ function planWaitingResolution(w){
   const n = w.seats.length;
   const capacity = started.reduce((a, x) => a + Math.max(0, TABLE_MAX - x.seats.length), 0);
   const moves = [];
-  if (started.length && capacity >= n){
-    // dissolve: everyone takes an empty seat at a started table
+  // Dissolve into the running tables when everyone fits: at
+  // consolidation or after the close that is the 6-7 handed
+  // consolidation itself (5/5/5+3 -> 6/6/6); in the early five
+  // phase only one or two waiting players are folded in (the
+  // table could not gather five, so they join a 6-7 handed
+  // table instead of sitting idle).
+  if (started.length && capacity >= n &&
+      (S.consolidated || !regOpen() || n <= 2)){
     const sim = new Map(started.map(t => [t.id, t.seats.length]));
     for (const id of w.seats){
       const dest = started.slice().sort((a, b) =>
@@ -7418,14 +7491,20 @@ function planWaitingResolution(w){
     }
     return {type:"waiting-dissolve", moves, removeTables:[w], startTables:[]};
   }
-  // donors come over so the new table can start with 5 (at 10
-  // seated that is exactly the even 5/5 split: 7+3 moves 2,
-  // 6+4 moves 1). The waitingForTen safety arm below only fires
-  // if registration somehow closes under 10 seated; then the
-  // even split is the best available and no donor drops below it.
+  // Early five phase, three or four gathered but no fifth
+  // coming in reasonable time: start short-handed as they are
+  // (button decision once everyone is seated, as usual) rather
+  // than pulling donors off a 5-handed table or stranding them.
+  // Newcomers then refill this shortest table toward five.
+  if (earlyFivePhase() && n >= 3)
+    return {type:"waiting-start", moves:[], removeTables:[], startTables:[w]};
+  // Otherwise donors come over so the new table can start with
+  // 5 (7+3 moves 2, 6+4 moves 1). Under 10 seated the even
+  // split is the best available and no donor drops below it
+  // (7+1 -> 4/4 once the wait cap runs out).
   const sim = new Map(started.map(t => [t.id, t.seats.length]));
   const moving = new Set();
-  let need = (w.waitingForTen && seatedTotal() < 10)
+  let need = seatedTotal() < 10
     ? Math.max(0, Math.floor(seatedTotal() / 2) - n)
     : NEW_TABLE_START - n;
   while (need > 0 && started.length){
@@ -7443,21 +7522,23 @@ function planWaitingResolution(w){
 }
 /* Open the next table when the players present (seated +
    waiting to be seated) need one more table than exists at
-   six a table (desiredTableCount): 15th player opens a third
-   table (5/5/5), 20th a fourth (5x4), 25th a fifth, so 28
-   runs 6/6/6/5/5. Donors move over between hands; the
-   newcomer(s) who triggered the opening are seated as part of
-   the same move (startBalancePlan) and the clock follows the
-   physical seats. */
+   six a table (desiredTableCount): the 20th player opens a
+   fourth table (5x4), the 25th a fifth, so 28 runs
+   6/6/6/5/5. Donors move over between hands; the newcomer(s)
+   who triggered the opening are seated as part of the same
+   move (startBalancePlan) and the clock follows the physical
+   seats. Consolidated phase only: in the early five phase a
+   new table is never donor-filled -- entrants sit there and
+   wait until five have gathered (seatPlayer). */
 function planOpenTable(){
-  if (!sixMaxBestPhase()) return null;
+  if (!sixMaxBestPhase() || earlyFivePhase()) return null;
   if (waitingTables().length) return null; // waiting table resolves first
   const pending = S.players.filter(pl => pl.pendingSeat && !pl.inTransit);
   const seated = seatedTotal();
   const players = seated + pending.length;
-  // 8-9 players: no even split without a 4-handed table, so the
-  // newcomer waits at a new table instead (seatPlayer) until 10
-  // are seated and the waiting table evens to 5/5.
+  // Under 10 players there is no even split without a
+  // 4-handed table: newcomers fill toward seven and any
+  // overflow waits at a new table (seatPlayer).
   if (players < 10) return null;
   const tablesNeeded = desiredTableCount(players);
   if (tablesNeeded <= S.tables.length) return null;
@@ -7559,6 +7640,7 @@ function planDiffBalance(){
 }
 function planBalanceActionInner(){
   if (!S.started || S.ended) return null;
+  updateConsolidation(); // early five phase -> 6max-best latch
   // One floor move at a time: while movers are racking or in transit
   // the table sizes are deliberately intermediate, so no second
   // balancing is planned off those numbers.
@@ -7576,16 +7658,17 @@ function planBalanceActionInner(){
   // walker a short, capped chance to sit (and be the 5th) first.
   if (dueW) return planWaitingResolution(dueW);
   // Open the next table (with donor moves) when the field
-  // passes six a table.
+  // passes six a table -- consolidated phase only; early on a
+  // new table gathers its five from entrants instead.
   const openPlan = planOpenTable();
   if (openPlan) return openPlan;
   // Too many tables for the players left: break one and
   // redistribute evenly (tablePackingDue). A newcomer still
   // walking to a seat does not block the break: they are
   // counted in the total and sit at a surviving table. A
-  // waiting-for-10 table is never broken back into the main
-  // table after a bust (7+1 -> 6+1 stays); newcomers fill the
-  // waiting table and it evens to 5/5 at 10 seated instead.
+  // waiting-for-five table is never broken back into the
+  // others in the early phase; newcomers fill it toward five
+  // and the wait caps resolve it if they stop coming.
   if (tablePackingDue()) return planTableBreak();
   updateImbalanceClock();
   if (imbalanceDue()) return planDiffBalance();
@@ -8010,86 +8093,91 @@ function seatPlayer(p){
   const already = S.tables.find(t => t.seats.includes(p.id));
   if (already) return already;
   if (p.inTransit) return p.inTransit.to;
-  // 6max-best seating: sit at the shortest started table,
-  // filling toward 6. When this arrival pushes the field past
-  // six a table (25th player on four tables, 15th on two),
-  // the newcomer stays at reception until the between-hands
-  // move opens the next table and donors have moved over
-  // (planOpenTable), which seats them in the same move -- the
-  // tables then run 5x5 / 5/5/5 and fill back toward 6
-  // (28 = 6/6/6/5/5), instead of packing to 7 a table.
-  // Below an average of 5 the deviation is upward: the 13th
-  // and 14th players sit 7/6 and 7/7, the 19th makes 7/6/6.
-  // The one waiting table is the 8-9 player start: no even
-  // split exists without a 4-handed table, so the newcomer
-  // opens / fills a waiting table beside the 7-handed table
-  // and it evens to 5/5 once 10 are seated (waitingForTen).
-  if (waitingTables().some(t => t.waitingForTen) && seatedTotal() >= 10){
-    // 10 are seated: hold further newcomers at reception until the
-    // between-hands donor move evens the tables to 5/5, instead of
-    // letting the waiting table fill to 5 and start 7/5 while the
-    // main table's hand runs on.
-    S.balancePending = true;
-    return null;
-  }
-  if (!waitingTables().length){
-    const playersPresent = seatedTotal() + pendingSeatCount();
-    if (playersPresent >= 10 &&
-        desiredTableCount(playersPresent) > startedTables().length){
-      S.balancePending = true;
-      return null; // held at reception: the new table opens between hands
-    }
-    // Capacity counts movers already walking to a table, and a seat
-    // is only free once its previous player has physically stood.
-    // Nobody sits down at the hero's new table while its button
-    // decision is still to come or running; they wait at
-    // reception (or sit elsewhere) until the opening sequence --
-    // everyone seated, shuffle, BTN announcement -- is done.
-    const decisionHold = t => t.id === S.heroTableId &&
-      (S.buttonDecisionActive || t.buttonDecisionPending);
-    const cand = startedTables()
-      .filter(t => t.seats.length < TABLE_MAX && tableEffectiveSize(t) < TABLE_MAX
-        && !decisionHold(t))
-      .sort((a, b) => tableEffectiveSize(a) - tableEffectiveSize(b))[0];
-    if (cand){
-      insertRandomSeat(p, cand, true); // seat draw among the empty seats
-      p.tableId = cand.id;
-      if (cand.buttonId === -1){ cand.buttonId = p.id; cand.nextButtonId = -1; }
-      return cand;
-    }
-    if (S.buttonDecisionActive ||
-        (tableById(S.heroTableId) || {}).buttonDecisionPending){
-      S.balancePending = true; return null; }
-    if (seatedTotal() >= 10){
-      S.balancePending = true;
-      return null;
-    }
+  updateConsolidation(); // seating follows the current phase
+  // Capacity counts movers already walking to a table, and a seat
+  // is only free once its previous player has physically stood.
+  // Nobody sits down at the hero's new table while its button
+  // decision is still to come or running; they wait at
+  // reception (or sit elsewhere) until the opening sequence --
+  // everyone seated, shuffle, BTN announcement -- is done.
+  const decisionHold = t => t.id === S.heroTableId &&
+    (S.buttonDecisionActive || t.buttonDecisionPending);
+  const startedCand = cap => startedTables()
+    .filter(t => tableEffectiveSize(t) < cap && !decisionHold(t))
+    .sort((a, b) => tableEffectiveSize(a) - tableEffectiveSize(b))[0];
+  const waitingCand = () => waitingTables()
+    .filter(t => tableEffectiveSize(t) < TABLE_MAX)
+    .sort((a, b) => tableEffectiveSize(b) - tableEffectiveSize(a))[0];
+  const openWaitingTable = () => {
     const wt = {id:Math.max(0, ...S.tables.map(t => t.id)) + 1, seats:[], buttonId:-1,
-      started:false, waitingForTen:true, waitingSince:vnow(), fourSince:0,
+      started:false, waitingForFive:true, waitingSince:vnow(), fourSince:0,
       crossedBreak:false, deckReady:true,
       nextHandAt:vnow() + rf(60000, 120000),
       nextDealerAt:vnow() + rf(60, 90) * 60000, dealerChangeUntil:0};
     S.tables.push(wt);
     S.stats.waitingOpened++;
-    log("新しいテーブル（Table " + (wt.id + 1) + "）を開きました。", "sys");
-    // fall through: the common seating below fills the waiting table
-  }
-  // A waiting table (the 8-9 start) fills first; otherwise the
-  // shortest started table. No other waiting table is created:
-  // a newcomer who would open a table is held at reception
-  // above until the donor move opens it properly.
-  const waitingCand = () => waitingTables()
-    .filter(t => t.seats.length < TABLE_MAX && tableEffectiveSize(t) < TABLE_MAX)
-    .sort((a, b) => tableEffectiveSize(b) - tableEffectiveSize(a))[0];
-  const startedCand = () => startedTables()
-    .filter(t => t.seats.length < TABLE_MAX && tableEffectiveSize(t) < TABLE_MAX
-      && !(t.id === S.heroTableId &&
-        (S.buttonDecisionActive || t.buttonDecisionPending)))
-    .sort((a, b) => tableEffectiveSize(a) - tableEffectiveSize(b))[0];
-  const cand = waitingCand() || startedCand();
-  if (!cand){
-    S.balancePending = true;
-    return null;
+    log("新しいテーブル（Table " + (wt.id + 1) + "）を開きました。5人集まるまで開始を待ちます。", "sys");
+    return wt;
+  };
+  let cand = null;
+  if (earlyFivePhase()){
+    // Early five phase, as the live floor runs it: running
+    // tables are held at five, so a newcomer fills the waiting
+    // table first (it starts when five have gathered, button
+    // decision only then), refills a running table that a bust
+    // left short of five, and otherwise opens the next waiting
+    // table and sits there to wait -- never packing a running
+    // table to six or seven while entries are still coming.
+    cand = waitingCand() || startedCand(NEW_TABLE_START);
+    if (!cand){
+      // the only seat under five is at the hero's table mid
+      // button decision: wait at reception for the opening
+      // sequence instead of opening a table for one player
+      if (startedTables().some(t => decisionHold(t) &&
+          tableEffectiveSize(t) < NEW_TABLE_START)){
+        S.balancePending = true;
+        return null;
+      }
+      cand = openWaitingTable();
+    }
+  } else {
+    // Consolidated 6max-best seating: sit at the shortest
+    // started table, filling toward six (seven at most). When
+    // this arrival pushes the field past six a table (the 25th
+    // player on four tables), the newcomer stays at reception
+    // until the between-hands move opens the next table and
+    // donors have moved over (planOpenTable), which seats them
+    // in the same move -- the tables then run 5x5 and fill back
+    // toward six (28 = 6/6/6/5/5), instead of packing to seven
+    // a table. Below an average of five the deviation is
+    // upward: the 13th and 14th players sit 7/6 and 7/7, the
+    // 19th makes 7/6/6. A waiting table left over from the
+    // early phase is dissolving into the others, so newcomers
+    // fill the running tables first.
+    if (!waitingTables().length){
+      const playersPresent = seatedTotal() + pendingSeatCount();
+      if (playersPresent >= 10 &&
+          desiredTableCount(playersPresent) > startedTables().length){
+        S.balancePending = true;
+        return null; // held at reception: the new table opens between hands
+      }
+    }
+    cand = startedCand(TABLE_MAX) || waitingCand();
+    if (!cand){
+      if (startedTables().some(t => decisionHold(t) &&
+          tableEffectiveSize(t) < TABLE_MAX)){
+        S.balancePending = true;
+        return null;
+      }
+      if (seatedTotal() >= 10){
+        S.balancePending = true;
+        return null;
+      }
+      // small field, every running table full at seven: the
+      // overflow waits at a new table until it can start or
+      // the wait cap splits the field evenly
+      cand = openWaitingTable();
+    }
   }
   // a new entry / re-entry draws one of the empty seats at
   // whichever table the floor sends them to
@@ -8117,8 +8205,10 @@ function updateHeroWaitingDisplay(){
   if (!t) return;
   const proc = seatProcedurePendingAt(t.id)[0];
   if (proc){ showSeatProcedure(proc); return; }
-  setPhase("新卓開始待ち");
-  setWaitMsg("新卓開始待ち", "開始を待っています…");
+  setPhase("新卓開始待ち（現在" + t.seats.length + "名）");
+  setWaitMsg("新卓開始待ち",
+    "5人集まるまで着席して待機中です（現在" + t.seats.length +
+    "名）。ボタン決めは開始時に全員着席してから行います…");
   renderSeats();
 }
 
@@ -9796,15 +9886,15 @@ async function balanceTables(){
       && pl.seatReadyAt - vnow() <= 12000);
     if (!pendingWaitDone && touchesHero && soonReady &&
         (plan.type === "waiting-start" || plan.type === "waiting-dissolve") &&
-        !plan.startTables.some(t => t.waitingForTen)){
+        !plan.startTables.some(t => t.waitingForFive)){
       // Between hands: give a newcomer who is about to sit (they
       // may be the 5th who starts the table) a few seconds, then
       // move anyway -- holding the hero's table for up to 90s
       // while a newcomer walks from reception is not live, and
       // the newcomer simply seats at the shortest table after
-      // the move. A waiting-for-10 table is exempt: its
-      // newcomers are held at reception on purpose so the donor
-      // move evens it to 5/5.
+      // the move. A waiting-for-five table starting as it is
+      // is exempt: its wait cap has already run out, so it
+      // starts now and the newcomer refills it toward five.
       pendingWaitDone = true;
       setPhase("バランシング準備中です（着席を待っています）");
       setWaitMsg("バランシング準備中", "移動・着席を待っています…");
@@ -9885,7 +9975,7 @@ async function heroWaitingLoop(){
     }
     if (S.pendingBreak) return; // break first, then floor resolves the waiting table
     if ((waitingResolutionDue(t) &&
-         (pendingSeatCount() === 0 || t.waitingForTen)) ||
+         (pendingSeatCount() === 0 || t.waitingForFive)) ||
         incomingTo(t.id).length){
       await balanceTables();
       // balanceTables returns at once when the movers still walking
@@ -10801,10 +10891,10 @@ async function mainLoopInner(){
           h.cards = []; h.posLabel = ""; h.inHand = false; h.folded = false; h.betRound = 0; resetVis(h); S.heroSlots = [];
           h.entryLabel = "リエントリー"; h.entryProcedureDone = false; h.lastAction = "リエントリー";
           clearPreActions();
-          // Early phase with every table full at 7: at 10+ seated the
-          // hero waits at reception while the between-hands move
-          // opens the next table; in an 8-9 player field they take
-          // the waiting table like any other entrant.
+          // Seated like any entrant: early on the hero fills the
+          // waiting table (or opens it and waits for five);
+          // consolidated, they may wait at reception while the
+          // between-hands move opens the next table.
           h.pendingSeat = true; h.seatReadyAt = vnow();
           let dest = seatPlayer(h);
           while (!dest && !S.ended){
@@ -11053,15 +11143,22 @@ function finish(reason, rank){
 
 /* ---------- start / seat-out ---------- */
 /* Starting table sizes. The tournament starts with 5-12
-   players; the split is 6max-best and never makes a table of
-   4 or fewer. For 8-9 no even split exists without a 4-handed
-   table, so the second group is a waiting table (7+1 / 7+2)
-   that evens to 5/5 once 10 are seated. */
+   players, seated the live way in groups of five: the first
+   table plays 5-handed, the next group sits at a second table
+   and waits until five have gathered there (6 = 5+1 waiting,
+   8 = 5+3, 9 = 5+4, 10 = 5/5, 11 = 5/5+1, 12 = 5/5+2).
+   Entrants fill the waiting table to five and it starts; if
+   entries dry up first, the wait caps resolve it instead
+   (waitingResolutionDue). */
 function initialGroupSizes(n){
-  if (n === 8 || n === 9) return [TABLE_MAX, n - TABLE_MAX];
-  const nTables = Math.max(1, Math.ceil(n / TABLE_MAX));
-  const base = Math.floor(n / nTables), extra = n % nTables;
-  return Array.from({length:nTables}, (_, i) => base + (i < extra ? 1 : 0));
+  const sizes = [];
+  let left = n;
+  while (left > 0){
+    const take = Math.min(NEW_TABLE_START, left);
+    sizes.push(take);
+    left -= take;
+  }
+  return sizes;
 }
 function startTournament(){
   const key = document.querySelector('input[name="struct"]:checked').value;
@@ -11084,7 +11181,8 @@ function startTournament(){
   S.colorUpAdjustment = 0; S.lastColorUp = null; S.colorUpDone = {}; S.chip25000Introduced = false;
   S.centerPile = {}; S.inFlightPile = {}; S.changeInFlight = 0;
   S.changeInFlightPile = {}; S.potLayerPiles = null;
-  S.entryTimes = []; S.imbalanceSince = 0; S.balanceLog = []; S.balancePending = false;
+  S.entryTimes = []; S.imbalanceSince = 0; S.consolidated = false;
+  S.balanceLog = []; S.balancePending = false;
   S.transits = []; S.balanceTrace = []; S.moveSeq = 0;
   S.dealerLog = []; S.heroDealerGreetPending = false; S.heroHandActive = false;
   S.heroAway = false; S.heroAwayHand = false; S.heroJoinWaitUntil = 0; updateAwayUI();
@@ -11096,10 +11194,12 @@ function startTournament(){
   const starters = [hero(), ...S.players.slice(1, S.initialCount)];
   starters.forEach(p => { p.entered = true; p.alive = true; giveStartingChips(p); });
   const rivalIds = shuffleArr(starters.slice(1).map(p => p.id));
-  // 5-7 start at one table and entries fill toward 6; the 8th
-  // and 9th wait at a new table, and at 10 the tables even to
-  // 5/5; 10-12 start split across two tables (seatPlayer /
-  // planOpenTable handle the growth from there).
+  // Groups of five, as the live floor seats them: the first
+  // table plays 5-handed and any remainder waits seated at the
+  // next table until five have gathered (10 = 5/5 at once,
+  // 11-12 = 5/5 plus a waiting table). seatPlayer fills the
+  // waiting table from entrants; consolidation later folds
+  // the tables toward 6-7 handed.
   const groupSizes = initialGroupSizes(S.initialCount);
   const nTables = groupSizes.length;
   const seatGroups = groupSizes.map(() => []);
@@ -11125,9 +11225,9 @@ function startTournament(){
     dealerTimes.push(t);
   }
   S.tables = seatGroups.map((seats, i) => {
-    const waiting = seats.length < NEW_TABLE_START; // only the 8-9 start
+    const waiting = seats.length < NEW_TABLE_START; // remainder group waits for five
     return {id:i, seats, buttonId:pick(seats), nextHandAt:0,
-      started:!waiting, waitingForTen:waiting,
+      started:!waiting, waitingForFive:waiting,
       waitingSince:0, fourSince:0, crossedBreak:false, deckReady:true,
       nextDealerAt:dealerTimes[i] * 60000, dealerChangeUntil:0};
   });
@@ -11341,7 +11441,7 @@ if (TEST){
       buttonDecisionMs:t.buttonDecisionMs || null,
       incoming:incomingTo(t.id).map(tr => tr.p.id),
       racking:activeTransits().filter(tr => tr.from && tr.from.id === t.id && !tr.left).map(tr => tr.p.id),
-      waitingForTen:!!t.waitingForTen,
+      waitingForFive:!!t.waitingForFive,
       waitingMin:t.started ? 0 : +((vnow() - (t.waitingSince || vnow())) / 60000).toFixed(2),
       fourMin:(t.started || !t.fourSince) ? 0 : +((vnow() - t.fourSince) / 60000).toFixed(2),
       due:waitingResolutionDue(t)})),
@@ -11367,6 +11467,7 @@ if (TEST){
     nextEntryInMin:isFinite(nextEntryInMs())
       ? +(nextEntryInMs() / 60000).toFixed(2) : null,
     sixMaxBestPhase:sixMaxBestPhase(), earlyShortTablePhase:sixMaxBestPhase(), peakFillPhase:false,
+    earlyFivePhase:earlyFivePhase(), consolidated:!!S.consolidated,
     tablePackingDue:tablePackingDue(),
     desiredTables:desiredTableCount(seatedTotal() + pendingSeatCount()),
     heroTableSize:(()=>{const t=tableById(S.heroTableId); return t ? t.seats.length : 0;})(),
@@ -11901,6 +12002,7 @@ if (TEST){
         buttonRevealed:true, deadSbNext:!!(o.deadSbNext && o.deadSbNext[ti]),
         lastBlindIds:null, buttonSeatNo:0,
         started: o.started ? o.started[ti] : true,
+        waitingForFive: o.started ? !o.started[ti] : false,
         waitingSince: (o.started && !o.started[ti]) ? vnow() - (o.waitingAgoMin || 0) * 60000 : 0,
         fourSince: (o.started && !o.started[ti] && size >= NEW_TABLE_START - 1)
           ? vnow() - (o.fourAgoMin !== undefined ? o.fourAgoMin : (o.waitingAgoMin || 0)) * 60000 : 0,
@@ -11940,6 +12042,7 @@ if (TEST){
     if (o.elapsedMin) S.startV = vnow() - o.elapsedMin * 60000;
     if (o.noMoreEntries) S.entrySchedule = [];
     S.imbalanceSince = o.imbalanceAgoMin ? vnow() - o.imbalanceAgoMin * 60000 : 0;
+    S.consolidated = !!o.consolidated;
     S.ended = false; S.started = true;
     S.heroAway = false; S.heroAwayHand = false; S.heroButtonWaitHand = false;
     updateAwayUI();
@@ -12002,8 +12105,8 @@ if (TEST){
     p.entryLabel = "新規エントリー"; p.entryProcedureDone = false;
     const dest = seatPlayer(p);
     if (!dest){
-      // early phase, every table full at 7: stays pending until the
-      // between-hands move opens the next table
+      // held at reception (button decision, or the consolidated
+      // donor move opening the next table between hands)
       p.pendingSeat = true; p.seatReadyAt = vnow();
       renderSeats(); renderStatus();
       return {destId:null, deferred:true, tables:S.tables.map(t => t.seats.length),
