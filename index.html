@@ -1058,7 +1058,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-31-debug-complete-stop</p>
+    <p class="build-tag">build 2026-12-31-table-count</p>
 
   </section>
 
@@ -1451,7 +1451,7 @@ const STRUCTS = {
 };
 const START_STACK = 30000, MAX_REENTRY = 3, BREAK_MIN = 10;
 const TABLE_MAX = 7, NEW_TABLE_START = 5; // 7 numbered seats; a new table starts when 5 are seated
-const TABLE_IDEAL = 6; // 6max-best operation: 6-handed is the basic table size all tournament
+const TABLE_IDEAL = 6; // a table breaks once the field fits six-handed on one fewer (tablePackingDue)
 
 
 /* ---------- cards & 2-7 evaluation ---------- */
@@ -7151,14 +7151,13 @@ function handleBust(p, rankAtBust){
   }
   S.balancePending = true;
 }
-/* ---------- tables: early 5-handed, then 6max-best ----------
+/* ---------- tables: early 5-handed, then 6-7 handed ----------
    The live floor starts 5-handed: the first table plays with
    five, and the next entrants sit at a new table and wait --
    seated, clock running, no button decision -- until five have
    gathered there and it starts (5 + waiting 1-4, then 5/5,
-   5/5 + waiting, 5/5/5, ...). While registration is open and
-   entries are still coming briskly (the early five phase,
-   earlyFivePhase) newcomers never pack a running table past
+   5/5 + waiting, 5/5/5). While that early five phase lasts
+   (earlyFivePhase) newcomers never pack a running table past
    five; they fill the waiting table first, and a short running
    table (a bust) is refilled to five. A waiting table that
    cannot gather five in reasonable time -- the wait caps
@@ -7166,23 +7165,23 @@ function handleBust(p, rankAtBust){
    resolved instead of stranding its players: one or two
    waiting players join the running tables (6-7 handed), three
    or four start short-handed as they are.
-   Once about three tables are running and new entries have
-   settled (updateConsolidation, a one-way latch), the floor
-   consolidates toward 6max-best: the waiting table dissolves
-   into the others, tables fill toward six (seven at most),
-   excess tables break, and a new table opens only when the
-   field passes six a table with an average of at least five
-   (desiredTableCount: 15 = 5/5/5, 20 = 5x4, 25 = 5x5,
-   28 = 6/6/6/5/5, 31 = 6/5/5/5/5/5, 37 opens a seventh).
-   Below that average the deviation is upward instead of making
-   a 4-handed table: 13 = 7/6, 14 = 7/7, 19 = 7/6/6. Sizes
-   differ by at most 1 once balanced (a two-seat difference may
-   stand for a few minutes early on, below). In the
-   consolidated phase, when a newcomer's arrival is what pushes
-   the field past six per table they stay at reception until
-   the between-hands move opens the new table and donors move
-   over, and they are seated as part of that move. While
-   registration is open and entries are still coming, a
+   Once three tables are running (updateConsolidation, a
+   one-way latch) the floor stops opening a table every five
+   players, however brisk entries still are: existing tables
+   fill to six and seven first, and a new table opens only
+   when the field passes the count below (desiredTableCount:
+   15 = 3 tables 5/5/5, 20 = 7/7/6, 25 = 4 tables 7/6/6/6,
+   28 = 5 tables 6/6/6/5/5, 32 = 7/7/6/6/6, 35 opens a sixth).
+   The deviation is upward instead of making a short table:
+   13 = 7/6, 14 = 7/7, 19 = 7/6/6. Sizes differ by at most 1
+   once balanced (a two-seat difference may stand for a few
+   minutes early on, below). In the consolidated phase, when
+   a newcomer's arrival is what pushes the field past the
+   count they stay at reception until the between-hands move
+   opens the new table and donors move over, and they are
+   seated as part of that move, so the new table still starts
+   with five. While registration is open and entries are
+   still coming, a
    two-seat difference is not balanced at once: the floor waits
    a few minutes for the next entrant to fill the shortest
    table (EARLY_BALANCE_GRACE_MS, capped), and only moves a
@@ -7249,21 +7248,27 @@ function sixMaxBestPhase(){
 }
 const seatedTotal = () => S.tables.reduce((a, t) => a + t.seats.length, 0);
 function desiredTableCount(players){
-  // 6max-best table count: enough tables for six a table, but
-  // never so many that the average drops under 5 (13 = 2 tables
-  // 7/6, not 3 tables 5/4/4; 28 = 5 tables 6/6/6/5/5). The
-  // average-of-five floor must never push a table past the
-  // 7-seat maximum, though: late on, 9 left is 2 tables 5/4 and
-  // 8 left is 2 tables 4/4 (hand-for-hand), and only 7 left
-  // becomes the single final table -- so the count is floored
-  // at what fits seven a table.
+  // Table count the floor aims at for this many players. A new
+  // table opens only once the running tables are filled to
+  // six and seven -- not every five players -- so the average
+  // stays in the sixes instead of dropping back to five each
+  // time a table is added: 15 = 3 tables (5/5/5, the early
+  // five-handed start), 20 = 3 (7/7/6), 22 opens a fourth,
+  // 25 = 4 (7/6/6/6), 28 opens a fifth (6/6/6/5/5), 32 = 5
+  // (7/7/6/6/6), 35 opens a sixth, and one more table every
+  // seven players after that. Late on the same count gives
+  // 14 = 2 tables (7/7), 9 = 2 (5/4), 8 = 2 (4/4
+  // hand-for-hand) and 7 = the single final table.
   const n = Math.max(1, players);
-  return Math.max(Math.ceil(n / TABLE_MAX),
-    Math.min(Math.ceil(n / TABLE_IDEAL),
-      Math.floor(n / NEW_TABLE_START) || 1));
+  if (n <= 7) return 1;
+  if (n <= 14) return 2;
+  if (n <= 21) return 3;
+  if (n <= 27) return 4;
+  if (n <= 34) return 5;
+  return Math.ceil((n + 1) / TABLE_MAX);
 }
-/* Is a table break due? Once busts leave more tables than the
-   6max-best count and the field fits six-handed on one fewer
+/* Is a table break due? Once busts leave more tables than
+   desiredTableCount and the field fits six-handed on one fewer
    table, a table breaks and its players redistribute evenly.
    While registration is open there is a two-seat hysteresis
    (24 players on five tables stays 5/5/5/5/4 for the entries
@@ -7485,38 +7490,48 @@ function entryPaceLow(){
       !S.players.some(p => p.pendingReentry)) return true; // nothing coming for a while
   return false;
 }
-/* Early five phase: registration open, entries still coming
-   briskly, the floor has not yet consolidated. Running tables
-   are held at five and a new table waits seated until five
-   have gathered (seatPlayer). Ends for good at consolidation
-   or when registration closes. */
+/* Early five phase: registration open and the floor has not
+   yet consolidated. Running tables are held at five and a new
+   table waits seated until five have gathered (seatPlayer).
+   Ends for good at consolidation or when registration
+   closes. */
 function earlyFivePhase(){
   return !!S.struct && regOpen() && !S.consolidated &&
     !S.finalTable && !S.ftPhoto;
 }
-/* Consolidation latch: once about three tables are running and
-   new entries have settled -- the rush is over, roughly a
-   quarter hour in with only a few entries in the last ten
-   minutes, or no entry due for a while, or the close is near
-   -- the floor stops opening 5-handed tables and consolidates
-   toward 6max-best: waiting tables dissolve into the others,
-   tables fill to 6-7, excess tables break (tablePackingDue).
-   One-way: a later entry rush never reopens the five phase. */
+/* Consolidation latch: once three tables are running the
+   floor stops opening a table every five players, however
+   brisk entries still are -- existing tables fill to 6-7
+   first and the next table opens only at the
+   desiredTableCount thresholds, so 32 players run five
+   tables, not six. A smaller field consolidates instead once
+   entries have settled -- the rush is over, roughly a quarter
+   hour in with only a few entries in the last ten minutes, or
+   no entry due for a while, or the close is near -- when even
+   two tables consolidate: waiting tables dissolve into the
+   others, tables fill to 6-7, excess tables break
+   (tablePackingDue). One-way: a later entry rush never
+   reopens the five phase. */
 function updateConsolidation(){
   if (S.consolidated || !S.started || !S.struct) return;
   const elapsedMin = (vnow() - S.startV) / 60000;
+  const threeRunning = startedTables().length >= 3;
   const driedUp = nextEntryInMs() > 7 * 60000;
   const settled = !regOpen() || msToRegClose() <= REG_CLOSE_BALANCE_MS
     || (elapsedMin >= 15 && recentEntryCount(10 * 60000) <= 4)
     || (elapsedMin >= 10 && driedUp);
-  if (!settled) return;
-  // about three tables first -- unless entries have dried up
-  // or registration is over, when even two tables consolidate
-  if (startedTables().length < 3 && regOpen() && !driedUp) return;
+  if (!threeRunning){
+    if (!settled) return;
+    // entries have dried up or registration is over: even two
+    // tables consolidate
+    if (regOpen() && !driedUp) return;
+  }
   S.consolidated = true;
-  dbgEvent("卓編成 6maxBestへ寄せ開始（開始卓" + startedTables().length +
+  dbgEvent("卓編成 6〜7人へ寄せ開始（開始卓" + startedTables().length +
     "卓・経過" + Math.round(elapsedMin) + "分）");
-  log("エントリーが落ち着いてきたため、卓を6〜7人へ寄せていきます。", "sys");
+  log(threeRunning && !settled
+    ? "3卓稼働したため、卓を6〜7人へ寄せていきます。"
+    : "エントリーが落ち着いてきたため、卓を6〜7人へ寄せていきます。", "sys");
 }
 function waitingResolutionDue(t){
   if (!t || t.started || t.seats.length === 0) return false;
@@ -7560,7 +7575,7 @@ function waitingResolutionDue(t){
   return false;
 }
 function balanceTargetDiff(){
-  return 1; // 6max-best: table sizes differ by at most 1, all tournament
+  return 1; // table sizes differ by at most 1, all tournament
 }
 function startedDiff(){
   const sizes = startedTables().map(t => t.seats.length);
@@ -7926,10 +7941,12 @@ function planWaitingResolution(w){
   return {type:"waiting-start", moves, removeTables:[], startTables:[w]};
 }
 /* Open the next table when the players present (seated +
-   waiting to be seated) need one more table than exists at
-   six a table (desiredTableCount): the 20th player opens a
-   fourth table (5x4), the 25th a fifth, so 28 runs
-   6/6/6/5/5. Donors move over between hands; the newcomer(s)
+   waiting to be seated) pass the desiredTableCount threshold
+   for the tables that exist: the 22nd player opens a fourth
+   table (6/6/5/5), the 28th a fifth (6/6/6/5/5), the 35th a
+   sixth -- existing tables fill to six and seven first, so
+   32 players still run five tables (7/7/6/6/6). Donors move
+   over between hands; the newcomer(s)
    who triggered the opening are seated as part of the same
    move (startBalancePlan) and the clock follows the physical
    seats. Consolidated phase only: in the early five phase a
@@ -8051,7 +8068,7 @@ function planDiffBalance(){
 }
 function planBalanceActionInner(){
   if (!S.started || S.ended) return null;
-  updateConsolidation(); // early five phase -> 6max-best latch
+  updateConsolidation(); // early five phase -> 6-7 handed latch
   // One floor move at a time: while movers are racking or in transit
   // the table sizes are deliberately intermediate, so no second
   // balancing is planned off those numbers.
@@ -8069,7 +8086,7 @@ function planBalanceActionInner(){
   // walker a short, capped chance to sit (and be the 5th) first.
   if (dueW) return planWaitingResolution(dueW);
   // Open the next table (with donor moves) when the field
-  // passes six a table -- consolidated phase only; early on a
+  // passes a desiredTableCount threshold -- consolidated phase
   // new table gathers its five from entrants instead.
   const openPlan = planOpenTable();
   if (openPlan) return openPlan;
@@ -8555,19 +8572,19 @@ function seatPlayer(p){
       cand = openWaitingTable();
     }
   } else {
-    // Consolidated 6max-best seating: sit at the shortest
-    // started table, filling toward six (seven at most). When
-    // this arrival pushes the field past six a table (the 25th
-    // player on four tables), the newcomer stays at reception
-    // until the between-hands move opens the next table and
-    // donors have moved over (planOpenTable), which seats them
-    // in the same move -- the tables then run 5x5 and fill back
-    // toward six (28 = 6/6/6/5/5), instead of packing to seven
-    // a table. Below an average of five the deviation is
-    // upward: the 13th and 14th players sit 7/6 and 7/7, the
-    // 19th makes 7/6/6. A waiting table left over from the
-    // early phase is dissolving into the others, so newcomers
-    // fill the running tables first.
+    // Consolidated seating: sit at the shortest started table,
+    // filling it toward six and seven. When this arrival
+    // pushes the field past a desiredTableCount threshold
+    // (the 28th player on four tables), the newcomer stays at
+    // reception until the between-hands move opens the next
+    // table and donors have moved over (planOpenTable), which
+    // seats them in the same move -- the tables then run
+    // 6/6/6/5/5 and fill back toward seven (32 = 7/7/6/6/6)
+    // before a sixth table opens at 35. The deviation is
+    // upward at a small field: the 13th and 14th players sit
+    // 7/6 and 7/7, the 19th makes 7/6/6. A waiting table left
+    // over from the early phase is dissolving into the others,
+    // so newcomers fill the running tables first.
     if (!waitingTables().length){
       const playersPresent = seatedTotal() + pendingSeatCount();
       if (playersPresent >= 10 &&
@@ -10898,7 +10915,7 @@ function applyDebugJump(kind){
   const leaderIdx = stacks.indexOf(Math.max(...stacks));
   stacks[leaderIdx] += diff;
   // everyone else is out; the seated players are redrawn 1-7.
-  // At 14 left that is two 7-handed tables (the 6max-best split
+  // At 14 left that is two 7-handed tables (the even split
   // for 14): the hero's table keeps the hero and the first six
   // opponents (current-table faces first, from the pool order),
   // the other seven form the second table.
