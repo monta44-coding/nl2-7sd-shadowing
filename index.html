@@ -352,8 +352,14 @@ try{
     pointer-events:none;animation:ckPausedBlink 1.2s steps(1,end) infinite}
   #ckPaused[hidden]{display:none}
   @keyframes ckPausedBlink{0%,58%{opacity:1}59%,100%{opacity:0}}
+  /* DBG complete stop: the same frame over the clock, red and
+     lit most of the cycle, so a screenshot taken while stopped
+     shows STOP and the frozen time still flashes through */
+  #ckPaused.stop{border-color:#ff6b57;background:rgba(96,14,10,.88);
+    animation:ckStopBlink 1.6s steps(1,end) infinite}
+  @keyframes ckStopBlink{0%,78%{opacity:1}79%,100%{opacity:0}}
   @media (prefers-reduced-motion:reduce){
-    #ckPaused{animation:none}
+    #ckPaused,#ckPaused.stop{animation:none}
   }
   .ck-blinds{flex:1;text-align:center;min-width:0}
   #ckBlinds{font-size:clamp(14px,4.35vw,20px);font-weight:800;line-height:1.1;white-space:nowrap}
@@ -658,6 +664,11 @@ try{
     border-color:rgba(224,192,106,.6)}
   #debugBtn.reveal-on{background:rgba(201,164,74,.85);color:#241a05;
     border-color:rgba(224,192,106,.9)}
+  /* complete stop in force: the DBG pill itself turns red, so
+     the stopped state (and where to resume from) is visible
+     even with the menu closed */
+  #debugBtn.stop-on{background:rgba(178,34,24,.92);color:#fff;
+    border-color:#ff8a75;opacity:1}
   #debugMenu{position:absolute;left:0;top:27px;width:204px;
     background:var(--veilmenu);border:1px solid rgba(201,164,74,.55);
     border-radius:12px;padding:5px;box-shadow:0 10px 26px rgba(0,0,0,.5)}
@@ -669,7 +680,16 @@ try{
   .debug-item:active{background:rgba(244,241,232,.12)}
   .debug-item:disabled{opacity:.38;cursor:default}
   .debug-item .state{font-size:10.5px;color:var(--deepgold);font-weight:800}
+  .debug-item.stop-on{color:#ffb1a3}
+  .debug-item.stop-on .state{color:#ff8a75}
   .debug-note{font-size:10px;color:var(--deepmuted);line-height:1.5;padding:3px 8px 6px}
+  /* DBG complete stop: play controls are inert until resumed
+     from the DBG menu (the menu and the theme switch stay live,
+     so the frozen table can still be inspected) */
+  body.debug-stopped #actions,body.debug-stopped #preActionBar,
+  body.debug-stopped #awayBtn,body.debug-stopped #seatOutBtn,
+  body.debug-stopped #heroCards{pointer-events:none}
+  body.debug-stopped #actions,body.debug-stopped #preActionBar{opacity:.72}
   /* event log inside the DBG menu only: chronological text the
      user can screenshot, newest at the bottom, scrollable back
      through the recent events. Never on the normal screen. */
@@ -1038,7 +1058,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-30-short-blind-sb-call-decision-sanity</p>
+    <p class="build-tag">build 2026-12-31-debug-complete-stop</p>
 
   </section>
 
@@ -1081,6 +1101,9 @@ try{
         <button id="debugBtn" type="button" aria-haspopup="true" aria-expanded="false"
           aria-label="デバッグメニュー" title="デバッグ">DBG</button>
         <div id="debugMenu" hidden role="menu" aria-label="デバッグ">
+          <button type="button" id="debugStopBtn" class="debug-item"
+            role="menuitemcheckbox" aria-checked="false">
+            <span id="debugStopLabel">完全STOP</span><span class="state" id="debugStopState">OFF</span></button>
           <button type="button" id="debugFfBtn" class="debug-item" role="menuitem">
             <span>次レベルへ早送り</span><span class="state" id="debugFfState"></span></button>
           <button type="button" id="debugRevealBtn" class="debug-item"
@@ -1099,7 +1122,7 @@ try{
             <div class="debug-log-head">直近イベント（時系列・下が最新）</div>
             <div id="debugLogBody"></div>
           </div>
-          <div class="debug-note">早送り中は離席扱いで進行し、ブラインド／アンティが引かれます。ブレイクを挟む場合は次レベル開始まで進みます。</div>
+          <div class="debug-note">完全STOP中はクロック・ハンド・エントリー・他卓すべて停止し、再開しても停止していた時間の分は進みません。早送り中は離席扱いで進行し、ブラインド／アンティが引かれます。ブレイクを挟む場合は次レベル開始まで進みます。</div>
         </div>
       </div>
       <!-- colour theme switch: a normal setting, not debug; the
@@ -1265,9 +1288,15 @@ let vStart = 0, rStart = 0;
 let curSpeed = SPEED;
 let catchUp = null;   // {targetV, startV, elapsedV, prevHeroAway, timer, kind?, targetLevel?}
 let debugReveal = false; // debug: every hand at the hero's table face-up
+let debugStop = false;   // debug: complete stop -- virtual time frozen
+let debugStopV = 0, debugStopRealAt = 0, debugStopPausedAnims = [];
 let awayInfo = null;  // {real, v} recorded when the page is hidden
 let lastTickReal = 0, lastTickV = 0;
 function vnow(){
+  // DBG complete stop: simulated time itself is frozen, so the
+  // level clock, every sleep deadline, entries, other tables and
+  // the hero clock all hold exactly where they were
+  if (debugStop) return debugStopV;
   const v = vStart + (performance.now() - rStart) * curSpeed;
   // A debug fast-forward never lets simulated time run past its
   // hard cap, however late the timers that end it fire (a busy
@@ -1295,6 +1324,12 @@ function sleep(vms){
   const deadline = vnow() + Math.max(0, vms);
   return new Promise(res => {
     const check = () => {
+      if (debugStop){
+        // complete stop: no sequence step runs, not even the
+        // high-speed finish a pending DBG jump would force
+        setTimeout(check, 200);
+        return;
+      }
       if (!TEST && document.hidden && !catchUp){
         // frozen with the page; the absence is replayed on return
         setTimeout(check, 1000);
@@ -1315,6 +1350,58 @@ function sleep(vms){
     };
     check();
   });
+}
+/* ---------- debug: complete stop ----------
+   Freezes simulated time itself (vnow holds at debugStopV), so
+   the tournament clock, the hand in progress, entries, other
+   tables, balancing, breaks and the hero clock all stop where
+   they are; tick / sleep / the hero-clock interval / the replay
+   timer each also refuse to run a step while stopped, and the
+   play controls are inert (body.debug-stopped). Resuming
+   re-anchors the virtual clock at the frozen moment with the
+   speed unchanged -- real time spent stopped is discarded, so
+   there is no away catch-up and no jump: play continues from
+   the exact frozen state, even mid-replay / mid-fast-forward.
+   Stopped time is also never recorded as an absence, however
+   long the page sits hidden while stopped. Felt animations
+   (flying chips, shuffle wash, the PAUSED blink) pause with
+   everything else and resume in place. */
+function setDebugStop(on){
+  on = !!on;
+  if (on === debugStop){ updateDebugMenu(); return debugStop; }
+  if (on){
+    if (!S.started || S.ended) return false;
+    debugStopV = vnow();
+    debugStopRealAt = performance.now();
+    debugStop = true;
+    awayInfo = null; // stopped time is never an absence to replay
+    try {
+      debugStopPausedAnims = document.getAnimations()
+        .filter(a => a.playState === "running");
+      debugStopPausedAnims.forEach(a => { try { a.pause(); } catch (e) {} });
+    } catch (e) { debugStopPausedAnims = []; }
+    document.body.classList.add("debug-stopped");
+    dbgEvent("DBG完全STOP：全進行を停止");
+  } else {
+    debugStop = false;
+    // discard the stopped real time: continue from the frozen
+    // simulated moment at the speed in force when stopped
+    vStart = debugStopV; rStart = performance.now();
+    lastTickReal = performance.now(); lastTickV = debugStopV;
+    awayInfo = null;
+    if (btnSlide)
+      btnSlide.start += performance.now() -
+        (btnSlide.lastFrame || btnSlide.start);
+    if (catchUp) catchUp.capCheckReal = performance.now();
+    debugStopPausedAnims.forEach(a => {
+      try { if (a.playState === "paused") a.play(); } catch (e) {} });
+    debugStopPausedAnims = [];
+    document.body.classList.remove("debug-stopped");
+    dbgEvent("DBG完全STOP解除：停止時間分は進めず再開");
+  }
+  updateDebugMenu();
+  renderStatus();
+  return debugStop;
 }
 function elapsedStr(ms){
   const s = Math.floor(ms / 1000);
@@ -2806,26 +2893,45 @@ const deckPoint = () => pctPoint(50, 42);
 /* fly one graphic across the felt; resolves when it arrives */
 function flyGraphic(html, from, to, durMs, fadeOut){
   return new Promise(resolve => {
-    if (catchUp || S.debugJumpPending){ resolve(); return; } // no felt animation in a replay / pending DBG jump
-    const layer = $("fxLayer");
-    if (!layer || !from || !to){ resolve(); return; }
-    const el = document.createElement("div");
-    el.className = "fx"; el.innerHTML = html;
-    el.style.left = from.x + "px"; el.style.top = from.y + "px";
-    layer.appendChild(el);
-    const dx = to.x - from.x, dy = to.y - from.y;
-    const dur = Math.max(30, durMs / curSpeed);
-    let done = false;
-    const finish = () => { if (done) return; done = true; el.remove(); resolve(); };
-    if (el.animate){
-      const anim = el.animate([
-        {transform:"translate(-50%,-50%)", opacity:1},
-        {transform:"translate(calc(-50% + " + dx + "px),calc(-50% + " + dy + "px))",
-         opacity:fadeOut ? 0.15 : 1}
-      ], {duration:dur, easing:"cubic-bezier(.3,.7,.4,1)", fill:"forwards"});
-      anim.onfinish = finish;
-      setTimeout(finish, dur + 250); // safety if the animation is interrupted
-    } else setTimeout(finish, dur);
+    const start = () => {
+      // complete stop: the flight does not even begin (a flight
+      // already under way is paused by setDebugStop, and its
+      // safety timer below defers until the resume)
+      if (debugStop){ setTimeout(start, 200); return; }
+      if (catchUp || S.debugJumpPending){ resolve(); return; } // no felt animation in a replay / pending DBG jump
+      const layer = $("fxLayer");
+      if (!layer || !from || !to){ resolve(); return; }
+      const el = document.createElement("div");
+      el.className = "fx"; el.innerHTML = html;
+      el.style.left = from.x + "px"; el.style.top = from.y + "px";
+      layer.appendChild(el);
+      const dx = to.x - from.x, dy = to.y - from.y;
+      const dur = Math.max(30, durMs / curSpeed);
+      let done = false, anim = null;
+      const finish = () => { if (done) return; done = true; el.remove(); resolve(); };
+      // safety if the animation is interrupted; while stopped
+      // it only re-arms, and after a resume it waits out the
+      // flight time the pause preserved instead of cutting it
+      const safety = () => {
+        if (done) return;
+        if (debugStop){ setTimeout(safety, 200); return; }
+        if (anim && anim.currentTime != null && anim.currentTime < dur){
+          setTimeout(safety, dur - anim.currentTime + 250);
+          return;
+        }
+        finish();
+      };
+      if (el.animate){
+        anim = el.animate([
+          {transform:"translate(-50%,-50%)", opacity:1},
+          {transform:"translate(calc(-50% + " + dx + "px),calc(-50% + " + dy + "px))",
+           opacity:fadeOut ? 0.15 : 1}
+        ], {duration:dur, easing:"cubic-bezier(.3,.7,.4,1)", fill:"forwards"});
+        anim.onfinish = finish;
+        setTimeout(safety, dur + 250);
+      } else setTimeout(safety, dur);
+    };
+    start();
   });
 }
 const flyChips = (from, to, pileOrAmount, dur) =>
@@ -4998,10 +5104,15 @@ function renderStatus(){
   // stopped -- hand-for-hand (the level time only moves 2 minutes
   // per finished hand) and the FT photo break. Breaks and the
   // pre-start countdown keep their own moving countdowns, so no
-  // PAUSED there even if hand-for-hand is still flagged.
+  // PAUSED there even if hand-for-hand is still flagged. A DBG
+  // complete stop takes the same frame over in red as STOP,
+  // whatever phase the tournament is in.
   const clockPaused = S.ftPhoto ||
     (S.handForHand && !S.preStart && !S.onBreak && !S.pendingBreak);
-  $("ckPaused").hidden = !clockPaused;
+  const pausedEl = $("ckPaused");
+  pausedEl.hidden = !(debugStop || clockPaused);
+  pausedEl.textContent = debugStop ? "STOP" : "PAUSED";
+  pausedEl.classList.toggle("stop", debugStop);
   const rem = remaining();
   const avg = rem ? Math.round((totalChips() + S.pot) / rem) : 0;
   // Table sizes follow the physical seats, in sync with the move:
@@ -5169,6 +5280,16 @@ function btnSlideFrame(now){
   btnRaf = 0;
   const s = btnSlide;
   if (!s) return;
+  if (debugStop){
+    // complete stop: the disc holds mid-slide; shifting the
+    // start by each frame's gap keeps the slide's own clock
+    // frozen too (setDebugStop covers any hidden-page gap)
+    s.start += now - (s.lastFrame || now);
+    s.lastFrame = now;
+    btnRaf = requestAnimationFrame(btnSlideFrame);
+    return;
+  }
+  s.lastFrame = now;
   const t = Math.min(1, Math.max(0, (now - s.start) / s.dur));
   const e = t < .5 ? 4 * t * t * t
     : 1 - Math.pow(-2 * t + 2, 3) / 2; // easeInOutCubic: にゅるっと
@@ -5547,6 +5668,7 @@ function updateAwayUI(){
   }
 }
 function setHeroAway(on, force){
+  if (debugStop && !force) return; // complete stop: no seat changes
   if (catchUp && !force) return; // no seat changes mid-replay
   if (!S.started || S.ended || S.heroAway === on) return;
   S.heroAway = on;
@@ -5763,6 +5885,7 @@ function bindPreActionButtons(){
   if (foldBtn && !foldBtn.dataset.bound){
     foldBtn.dataset.bound = "1";
     foldBtn.onclick = () => {
+      if (debugStop) return;
       if (performance.now() - S.heroActedAt < 450) return;
       if (!heroPreFoldEligible()) return;
       S.preFold = !S.preFold;
@@ -5773,6 +5896,7 @@ function bindPreActionButtons(){
   if (patBtn && !patBtn.dataset.bound){
     patBtn.dataset.bound = "1";
     patBtn.onclick = () => {
+      if (debugStop) return;
       if (performance.now() - S.heroActedAt < 450) return;
       if (heroPreCheckEligible() || heroPreCheckFoldEligible()){
         S.preCheckFold = !S.preCheckFold;
@@ -5827,6 +5951,7 @@ function renderHeroCards(selectable){
     b.disabled = !canSelect;
     b.setAttribute("aria-pressed", S.discardSel.has(i) ? "true" : "false");
     if (canSelect) b.onclick = () => {
+      if (debugStop) return;
       if (!selectable && !heroDrawPreSelectEligible()){
         renderHeroCards(selectable); return; // stale button: selection is closed
       }
@@ -5961,6 +6086,7 @@ function beginHeroClock(onExpire){
   c.timer = setInterval(() => {
     if (S.heroClock !== c){ clearInterval(c.timer); return; }
     if (S.ended){ endHeroClock(); return; }
+    if (debugStop) return; // complete stop: the clock cannot be called or expire
     if (!TEST && document.hidden && !catchUp) return;
     const now = vnow();
     if (!c.deadline){
@@ -6041,7 +6167,7 @@ function heroDecision(ctx){
     const canRaise = maxTo > ctx.currentBet && ctx.canRaise !== false;
     const box = $("actions"); box.innerHTML = "";
     const row = document.createElement("div"); row.className = "act-row";
-    const done = d => { endHeroClock();
+    const done = d => { if (debugStop) return; endHeroClock();
       S.heroActedAt = performance.now(); // wait-row lockout vs double-tap
       S.preFold = false; S.preCheckFold = false;
       if (d.type === "fold") clearPreActions(); resolve(d); };
@@ -6197,7 +6323,7 @@ function heroDrawDecision(){
     // hand zone and stay pushed forward on the felt until every
     // player has declared, the dealer burns, and the replacement
     // cards are delivered push-and-pull from the SB side
-    const done = arr => { endHeroClock();
+    const done = arr => { if (debugStop) return; endHeroClock();
       S.heroActedAt = performance.now();
       S.prePat = false; resolve(arr); };
     S.heroDrawResolve = done;
@@ -10450,7 +10576,8 @@ function restartTickTimer(){
   S.tickTimer = setInterval(tick, catchUp ? 20 : (TEST ? 20 : 250));
 }
 function beginCatchUp(info){
-  if (!S.started || S.ended || catchUp || !info) return false;
+  // complete stop: stopped time is never replayed as an absence
+  if (debugStop || !S.started || S.ended || catchUp || !info) return false;
   const nowReal = performance.now();
   const elapsedV = (nowReal - info.real) * SPEED;
   if (elapsedV < 10000) return false;
@@ -10495,6 +10622,12 @@ function catchUpDone(){
 function checkCatchUpDone(){
   if (!catchUp) return;
   const c = catchUp;
+  if (debugStop){
+    // complete stop mid-replay: no tick, no hard-cap extension;
+    // the replay resumes from the frozen moment (setDebugStop)
+    c.capCheckReal = performance.now();
+    return;
+  }
   if (c.hardCapV){
     // At the hard cap, simulated time is frozen while the game
     // sequences may still be behind it (a hand finishing before
@@ -10544,7 +10677,7 @@ function debugFastForwardTarget(){
     slackMs:breakAfter ? 360000 : 60000};
 }
 function beginDebugFastForward(){
-  if (catchUp) return false;
+  if (catchUp || debugStop) return false;
   const t = debugFastForwardTarget();
   if (!t) return false;
   const nowV = vnow(), nowReal = performance.now();
@@ -10626,7 +10759,7 @@ function endCatchUp(){
    loop applies the jump between hands. */
 function debugJumpAvailable(){
   return !!(S.started && !S.ended && S.struct && !S.preStart &&
-    !catchUp && hero().alive);
+    !catchUp && !debugStop && hero().alive);
 }
 function requestDebugJump(kind){
   if (!debugJumpAvailable()) return false;
@@ -10871,6 +11004,7 @@ function applyDebugJump(kind){
 }
 document.addEventListener("visibilitychange", () => {
   if (TEST || !S.started || S.ended) return;
+  if (debugStop){ awayInfo = null; return; } // stopped: never an absence
   if (document.hidden){
     if (!awayInfo && !catchUp)
       awayInfo = {real:performance.now(), v:vnow()};
@@ -10880,12 +11014,13 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 window.addEventListener("pagehide", () => {
-  if (TEST || !S.started || S.ended) return;
+  if (TEST || !S.started || S.ended || debugStop) return;
   if (!awayInfo && !catchUp)
     awayInfo = {real:performance.now(), v:vnow()};
 });
 window.addEventListener("pageshow", () => {
   if (TEST || !S.started || S.ended || document.hidden) return;
+  if (debugStop){ awayInfo = null; return; }
   if (awayInfo){
     const info = awayInfo; awayInfo = null;
     beginCatchUp(info);
@@ -10904,6 +11039,15 @@ function tick(){
 function tickInner(){
   if (!S.started || S.ended) return;
   const nowReal = performance.now();
+  if (debugStop){
+    // complete stop: no entries, other tables, levels or
+    // balancing run; keep the tick anchors fresh so the resume
+    // is not mistaken for a suspended-timers absence, and keep
+    // the STOP overlay on the clock
+    lastTickReal = nowReal; lastTickV = vnow();
+    renderStatus();
+    return;
+  }
   if (!TEST && document.hidden && !catchUp){
     // timers are throttled while hidden; record the absence and
     // replay it on return instead of advancing time alone
@@ -11756,6 +11900,8 @@ function startTournament(){
   if (S.tables.some(t => !t.started)) S.stats.waitingOpened++;
   S.heroTableId = 0;
   catchUp = null; S.catchUp = null; awayInfo = null; curSpeed = SPEED;
+  debugStop = false; debugStopPausedAnims = [];
+  document.body.classList.remove("debug-stopped");
   lastTickReal = 0; lastTickV = 0;
   rStart = performance.now(); vStart = -10000; S.startV = 0;
   // the waiting table's clock starts with the countdown
@@ -11826,7 +11972,9 @@ async function runCountdown(token){
 }
 $("startBtn").addEventListener("click", startTournament);
 $("againBtn").addEventListener("click", () => location.reload());
-$("awayBtn").addEventListener("click", () => setHeroAway(!S.heroAway));
+$("awayBtn").addEventListener("click", () => {
+  if (!debugStop) setHeroAway(!S.heroAway);
+});
 
 /* ---------- debug corner menu ---------- */
 let debugLogOpen = false;
@@ -11865,11 +12013,20 @@ function setDebugLogOpen(open){
 function updateDebugMenu(){
   const ffBtn = $("debugFfBtn"), revealBtn = $("debugRevealBtn");
   if (!ffBtn || !revealBtn) return;
-  const t = catchUp ? null : debugFastForwardTarget();
+  const stopBtn = $("debugStopBtn");
+  if (stopBtn){
+    stopBtn.disabled = !S.started || S.ended;
+    stopBtn.setAttribute("aria-checked", debugStop ? "true" : "false");
+    stopBtn.classList.toggle("stop-on", debugStop);
+    $("debugStopLabel").textContent = debugStop ? "再開する" : "完全STOP";
+    $("debugStopState").textContent = debugStop ? "停止中" : "OFF";
+  }
+  $("debugBtn").classList.toggle("stop-on", debugStop);
+  const t = (catchUp || debugStop) ? null : debugFastForwardTarget();
   ffBtn.disabled = !t;
   $("debugFfState").textContent = catchUp
     ? (catchUp.kind === "debug" ? "早送り中" : "進行中")
-    : t ? "Lv" + t.level + "へ" : "—";
+    : debugStop ? "停止中" : t ? "Lv" + t.level + "へ" : "—";
   revealBtn.setAttribute("aria-checked", debugReveal ? "true" : "false");
   $("debugRevealState").textContent = debugReveal ? "ON" : "OFF";
   $("debugBtn").classList.toggle("reveal-on", debugReveal);
@@ -11897,6 +12054,7 @@ $("debugBtn").addEventListener("click", e => {
   e.stopPropagation();
   setDebugMenuOpen($("debugMenu").hidden);
 });
+$("debugStopBtn").addEventListener("click", () => setDebugStop(!debugStop));
 $("debugFfBtn").addEventListener("click", () => {
   setDebugMenuOpen(false);
   beginDebugFastForward();
@@ -11914,7 +12072,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape" && !$("debugMenu").hidden) setDebugMenuOpen(false);
 });
 $("seatOutBtn").addEventListener("click", () => {
-  if (!S.started || S.ended || catchUp) return;
+  if (!S.started || S.ended || catchUp || debugStop) return;
   showModal("チップ放棄してシートアウトしますか？",
     "現在のスタック " + fmt(hero().stack) + " を放棄して終了します。結果画面を表示し、他卓の進行も止まります。一時的に席を離れるだけなら「離席」ボタンを使ってください。",
     [{label:"シートアウトする", cls:"danger", fn:() => finish("シートアウト", remaining())},
@@ -11927,7 +12085,9 @@ if (TEST){
     started:S.started, ended:S.ended, struct:S.struct ? S.struct.key : null,
     level:S.level, onBreak:S.onBreak, pendingBreak:S.pendingBreak,
     catchUp:!!catchUp, lastAwayMin:S.lastAwayMin, curSpeed,
-    debugReveal, debugFastForward:!!(catchUp && catchUp.kind === "debug"),
+    debugReveal, debugStop, vnowMs:Math.round(vnow()),
+    stopOverlay:$("ckPaused").hidden ? null : $("ckPaused").textContent,
+    debugFastForward:!!(catchUp && catchUp.kind === "debug"),
     dbgLog:(S.dbgLog || []).slice(-60),
     debugTargetLevel:catchUp ? (catchUp.targetLevel || null) : null,
     levelMin:S.struct ? S.struct.levelMin(S.level) : null,
