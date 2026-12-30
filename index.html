@@ -1038,7 +1038,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-30-uncalled-return-big-chip-h4h-showdown</p>
+    <p class="build-tag">build 2026-12-30-short-blind-sb-call-decision-sanity</p>
 
   </section>
 
@@ -4121,7 +4121,41 @@ function gambleEligible(cards, cls){
    station calls down wider. Thresholds are re-centred so the
    field-wide open / BB-defence rates stay at the previous level.
    Hand-for-hand bubble tightness is added on top (bubbleTight). */
+/* A decision that cannot exist in the spot must never be chosen,
+   whatever line produced it: no fold with nothing to call, no
+   check or zero-amount call facing a bet, and no bet/raise when
+   nobody can respond (heads-up against an all-in, or raising not
+   reopened by a short all-in). A value raise into an all-in
+   becomes the call that caps at the all-in amount; a bluff raise
+   into an all-in becomes a fold (or a check with nothing to
+   call). The betting round repeats this guard as a backstop. */
+function sanitizeDecision(d, p, ctx, phase){
+  if (!d || !d.type) return {type: ctx.toCall > 0 ? "fold" : "check"};
+  if (d.type === "fold" && ctx.toCall === 0) return {type:"check"};
+  if (d.type === "check" && ctx.toCall > 0) return {type:"fold"};
+  if (d.type === "call" && ctx.toCall === 0) return {type:"check"};
+  if (d.type === "raise"){
+    const maxTo = p.betRound + p.stack;
+    if (maxTo <= ctx.currentBet)
+      return {type: ctx.toCall > 0 ? "call" : "check"};
+    if (ctx.canRaise === false){
+      if (ctx.toCall === 0) return {type:"check"};
+      if (phase === "pre" && (ctx.raises || 0) === 0)
+        return {type:"call"}; // open-raise range vs a forced blind
+      const score = phase === "pre" ? classify(p.cards).score
+        : madeScore(p.cards);
+      const req = ctx.toCall / Math.max(1, S.pot + ctx.toCall);
+      const th = phase === "pre" ? clamp(52 + req * 55, 62, 88) : 78;
+      return {type: score >= th ? "call" : "fold"};
+    }
+    if (d.to > maxTo) return {type:"raise", to:maxTo};
+  }
+  return d;
+}
 function aiPreDraw(p, ctx){
+  return sanitizeDecision(aiPreDrawInner(p, ctx), p, ctx, "pre");
+}
+function aiPreDrawInner(p, ctx){
   const [sb, bb] = curBlinds();
   const cls = classify(p.cards);
   const stackBB = p.stack / bb;
@@ -4175,6 +4209,22 @@ function aiPreDraw(p, ctx){
   };
   const callOrFold = th => (eff >= th && toCall < p.stack) ? {type:"call"}
     : (eff >= th + 6 ? {type:"call"} : {type:"fold"}); // all-in call needs more
+  /* Closing the action (or facing only all-ins) at a tiny price
+     is never a fold: the call ends the betting, the draw still
+     improves the hand, and the equity needed is far below what
+     even the worst starting hand has. This covers the BB facing
+     a short all-in raise for a fraction of a blind, and any seat
+     closing against a forced all-in blind (a random hand): at
+     5,000-10,000 the SB has 5,000 out, the BB is all-in for
+     5,000, the call is the full BB (another 5,000) into a pot
+     of at least 10,000 -- a third of the pot at worst, less
+     with any ante or limper in. Folding there does not exist. */
+  if (toCall > 0 && (ctx.closingAction || ctx.facingAllInOnly)){
+    const req = toCall / Math.max(1, S.pot + toCall);
+    if (req <= 0.20) return {type:"call"};
+    if (ctx.raises === 0 && ctx.bbAllIn && req <= 0.34)
+      return {type:"call"};
+  }
 
   if (ctx.raises === 0){ // unopened (or BB option)
     // Folded to the SB with the BB away from the seat (hero away /
@@ -4191,6 +4241,18 @@ function aiPreDraw(p, ctx){
         : raiseTo(bb * openBB());
     const openTh = ({UTG:78, MP:74, HJ:72, CO:66, BTN:54, SB:54, BB:62}[ctx.posCat] ?? 70)
       - pers.aggro * 2 + bub.aggro; // aggressive opens wider; bubble: much tighter
+    /* SB against an all-in BB (forced blind, full or short):
+       the SB never folds. Heads-up the raise is pointless -- the
+       BB cannot respond and the excess would come straight back
+       -- so it is a call with every hand. With limpers in, a
+       strong hand may still raise to isolate, but everything
+       below the open range calls the half-blind price instead
+       of folding into the dead ante and limps. */
+    if (ctx.bbAllIn && toCall > 0 &&
+        (ctx.posCat === "SB" || ctx.posLabel === "BTN/SB")){
+      if (ctx.activeCount <= 2) return {type:"call"};
+      if (eff < openTh) return {type:"call"};
+    }
     if (toCall === 0){ // BB option / checked to
       if (gHand && eff >= openTh - 20 * g) return {type:"raise", to:maxTo}; // re-entry gamble jam
       // short BB over limpers jams its playable range instead of
@@ -4417,6 +4479,9 @@ function potPresetAmount(frac, pot, currentBet, toCall, minRaiseTo, maxTo){
    aggressive types bluff and raise more, passive types check
    and call instead of raising. */
 function aiPostDraw(p, ctx){
+  return sanitizeDecision(aiPostDrawInner(p, ctx), p, ctx, "post");
+}
+function aiPostDrawInner(p, ctx){
   const [sb, bb] = curBlinds();
   const pers = persOf(p);
   const bub = bubbleTight(p);
@@ -5995,11 +6060,20 @@ function heroDecision(ctx){
     }
     box.appendChild(row);
     if (!canRaise){
+      // no raise box at all where a raise cannot exist: nobody
+      // can respond (all-in opponent), a short all-in raise did
+      // not reopen the betting, or the stack only covers a call.
+      // The guidance names only the choices actually offered.
       const wb = document.createElement("div"); wb.className = "raise-box wait-box";
-      wb.innerHTML = '<div class="big">レイズはできません</div>' +
-        '<div class="small">' + (ctx.canRaise === false && ctx.toCall > 0
-          ? "相手はオールインです。コールかフォールドを選んでください"
-          : "コール（オールイン）かフォールドを選んでください") + "</div>";
+      wb.innerHTML = '<div class="big">' +
+        (ctx.toCall > 0 ? "レイズはできません" : "ベットはできません") + '</div>' +
+        '<div class="small">' + (ctx.raiseBlocked
+          ? "ショートオールインのため、レイズは再開されていません。コールかフォールドを選んでください"
+          : ctx.canRaise === false
+            ? (ctx.toCall > 0
+              ? "相手はオールインです。コールかフォールドを選んでください"
+              : "相手はオールインです。チェックしてください")
+            : "コール（オールイン）かフォールドを選んでください") + "</div>";
       box.appendChild(wb);
     }
     if (canRaise){
@@ -6165,6 +6239,12 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
   // order: player objects in seat order; returns when action complete or one player remains
   let currentBet = startBet, raises = raises0, lastRaiserLate = false, lastRaiser = null;
   const acted = new Set();
+  /* Players who already acted and then faced only a short
+     all-in raise (less than a full raise): betting is not
+     reopened to them, so their choice is call or fold, never a
+     re-raise, until a full raise (or a bet after checks) clears
+     the block. */
+  const raiseBlocked = new Set();
   const active = () => order.filter(p => p.inHand && !p.folded);
   let idx = firstIdx;
   let guard = 0;
@@ -6188,14 +6268,38 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
     // behind, so a raise folds it out: the SB steals for certain
     // (aiPreDraw). An all-in BB cannot fold and does not count.
     const bbSeat = order.find(q => q.posLabel === "BB");
+    /* A raise needs somebody who can still respond: against an
+       all-in with nobody else able to call there is no raise,
+       only the call capped at the all-in amount -- putting more
+       in just to have the uncalled excess handed back does not
+       exist. An absent hero seat cannot respond either (it
+       auto-folds), and a player blocked by a short all-in raise
+       cannot re-raise. Multiway with players still behind, a
+       raise stays available as usual. */
+    const canRespond = q => q !== p && q.stack > 0 &&
+      !(q.isHero && (S.heroAwayHand || catchUp));
+    const someoneCanRespond = active().some(canRespond);
     const ctx = { phase, toCall, currentBet, minRaiseInc, raises,
       posCat: p.posCat, posLabel: p.posLabel, raiserLate: lastRaiserLate,
       bbAway: !!(bbSeat && bbSeat.isHero && bbSeat.inHand &&
         !bbSeat.folded && bbSeat.stack > 0 &&
         (S.heroAwayHand || catchUp)),
-      // a raise needs somebody who can still respond: against an
-      // all-in with nobody else able to call, there is no raise
-      canRaise: active().some(q => q !== p && q.stack > 0),
+      // BB all-in on the forced blind (full blind, or short of
+      // it with the ante shorted first -- blind-first order):
+      // a random hand that cannot respond to anything
+      bbAllIn: !!(phase === "pre" && raises === 0 && bbSeat &&
+        bbSeat.inHand && !bbSeat.folded && bbSeat.stack === 0 &&
+        bbSeat.contrib > 0),
+      bbShortAllIn: !!(phase === "pre" && raises === 0 && bbSeat &&
+        bbSeat.inHand && !bbSeat.folded && bbSeat.stack === 0 &&
+        (bbSeat.blindPosted || 0) < curBlinds()[1]),
+      facingAllInOnly: !someoneCanRespond,
+      // nobody acts after this player if they call: the call
+      // closes the round (BB closing, or only all-ins behind)
+      closingAction: !active().some(q => canRespond(q) &&
+        (!acted.has(q.id) || q.betRound < currentBet)),
+      raiseBlocked: raiseBlocked.has(p.id),
+      canRaise: someoneCanRespond && !raiseBlocked.has(p.id),
       activeCount: active().length,
       wasAggressor: p.wasAggressor,
       // post-draw context: own draw count, the bettor's draw
@@ -6255,13 +6359,12 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
       markFrontChips(p);
       return payment.amount;
     };
-    if (!p.isHero && d.type === "raise" && d.to >= p.betRound + p.stack && gambleIntensity(p) > 0)
-      S.stats.gambleAllins++;
     const [, bb] = curBlinds();
     // an away fold is a real fold even with nothing to call
     // (BB facing only limps): never converted into a check
     if (d.type === "fold" && toCall === 0 && !d.away) d = {type:"check"};
     if (d.type === "check" && toCall > 0) d = {type:"fold"};
+    if (d.type === "call" && toCall === 0) d = {type:"check"};
     // An all-in player can never fold, whatever path produced the
     // decision (away latch, clock, pre-selection, AI): their chips
     // are already in and the hand plays out to showdown. The
@@ -6269,12 +6372,21 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
     // the belt-and-braces guard for every other route.
     if (d.type === "fold" && p.stack === 0 && p.contrib > 0)
       d = {type: toCall > 0 ? "call" : "check"};
-    // No raise into an all-in nobody can answer: heads-up against
-    // an all-in (or the last stack facing all-ins) the choice is
-    // call or fold, never a raise.
-    if (d.type === "raise" &&
-        !active().some(q => q !== p && q.stack > 0))
-      d = {type: toCall > 0 ? "call" : "check"};
+    // No raise where nobody can answer it: heads-up against an
+    // all-in (or the last stack facing all-ins, or only an absent
+    // seat behind) the choice is call or fold, never a raise that
+    // only comes back as uncalled excess. The same holds where a
+    // short all-in raise did not reopen the betting. CPU and hero
+    // decisions are already sanitized / offered without a raise;
+    // this is the backstop for every other route (pre-selection,
+    // clock, away, AUTO).
+    if (d.type === "raise" && ctx.canRaise === false)
+      // a hero raise is capped at the call, never re-judged by
+      // hand strength into a fold; only CPU bluff raises fold
+      d = p.isHero ? {type: toCall > 0 ? "call" : "check"}
+        : sanitizeDecision(d, p, ctx, phase);
+    if (!p.isHero && d.type === "raise" && d.to >= p.betRound + p.stack && gambleIntensity(p) > 0)
+      S.stats.gambleAllins++;
     if (d.type === "fold"){
       p.folded = true; p.lastAction = d.away ? "フォールド（離席中）"
         : d.clock ? "フォールド（クロック）" : "フォールド";
@@ -6306,7 +6418,15 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
         const isBet = currentBet === 0;
         p.lastAction = p.stack === 0 ? "オールイン" : (isBet ? "ベット " : "レイズ ") + fmt(to);
         log(p.name + " " + (isBet ? "ベット" : "レイズ") + " " + fmt(to) + "（" + (to / bb).toFixed(1) + "BB）" + (p.stack === 0 ? " オールイン" : ""));
-        if (inc >= minRaiseInc){ minRaiseInc = inc; acted.clear(); }
+        if (isBet || inc >= minRaiseInc){
+          // a bet, or a full raise, reopens the betting to everyone
+          raiseBlocked.clear();
+          if (inc >= minRaiseInc){ minRaiseInc = inc; acted.clear(); }
+        } else {
+          // short all-in raise: players who already acted may
+          // only call or fold -- no re-raise until a full raise
+          acted.forEach(id => raiseBlocked.add(id));
+        }
         currentBet = to; S.currentBetRound = currentBet; raises++;
         // an opponent's bet/raise does not cancel a pre-selected
         // check/fold: the selection moves to the fold button (the
@@ -8871,6 +8991,14 @@ async function postBlindsAndAnte(order, sbP, bbP, sb, bb, ante, opts){
     await exchangeForBlindAnte(order, bbP, bb, ante);
     if (S.ended) return null;
   }
+  /* Blind first, ante second (current TDA RP-11 / WSOP order):
+     a BB who cannot cover blind + ante is all-in for the blind
+     first and the ante absorbs the shortfall -- at
+     5,000-10,000 / ante 15,000 a 5,000 stack is all-in for a
+     5,000 blind with no ante, never 5,000 of dead ante with no
+     live blind. The blind still counts as a full BB for
+     everyone else: entering costs the full 10,000 (the SB adds
+     5,000), and the minimum raise is to 20,000. */
   bbP.blindPosted = (await post(bbP, bb, "BB", false, "blind")).amount;
   await sleep(rf(140, 260)); if (S.ended) return null;
   if (bbP.stack > ante && !exactPileFrom(bbP.chips, ante)){
@@ -12253,6 +12381,79 @@ if (TEST){
                  foldPct:+(100*(N-call-raise)/N).toFixed(1)};
     }
     S.level = savedLevel;
+    return out;
+  };
+  /* Impossible-decision audit (test only): spots where a fold /
+     check / call / raise cannot exist must never produce one,
+     across skills and random hands, while the neighbouring
+     normal spots keep their usual mix. Lv13 structure B is
+     5,000-10,000 / ante 15,000. */
+  window.__decisionSanitySample = (n) => {
+    const saved = {level:S.level, struct:S.struct, pot:S.pot,
+      handForHand:S.handForHand};
+    S.struct = STRUCTS.B; S.level = 13; S.handForHand = false;
+    if (!S.players.length || !S.players[1].pers) makePlayers();
+    const pool = S.players.slice(1);
+    const N = n || 3000;
+    const run = (ctx, pot, post, stack, betRound) => {
+      S.pot = pot;
+      const c = {fold:0, check:0, call:0, raise:0};
+      for (let i = 0; i < N; i++){
+        const base = pool[i % pool.length];
+        const p = Object.assign({}, base, {cards:newDeck().slice(0, 5),
+          stack:stack != null ? stack : 200000,
+          betRound:betRound || 0, reentries:0, drawCount:1});
+        const d = post ? aiPostDraw(p, ctx) : aiPreDraw(p, ctx);
+        c[d.type] = (c[d.type] || 0) + 1;
+      }
+      return c;
+    };
+    const out = {N, blinds:curBlinds(),
+      // SB folded to, BB all-in for the 5,000 blind: call the
+      // full BB (another 5,000), never fold, never raise
+      sbVsShortBbAllIn: run({phase:"pre", toCall:5000, currentBet:10000,
+        minRaiseInc:10000, raises:0, posCat:"SB", posLabel:"SB",
+        activeCount:2, canRaise:false, bbAllIn:true, bbShortAllIn:true,
+        facingAllInOnly:true, closingAction:true, oppDrawCounts:[]},
+        10000, false, 200000, 5000),
+      // same with limpers in: call or raise, never fold
+      sbVsShortBbLimpers: run({phase:"pre", toCall:5000, currentBet:10000,
+        minRaiseInc:10000, raises:0, posCat:"SB", posLabel:"SB",
+        activeCount:4, canRaise:true, bbAllIn:true, bbShortAllIn:true,
+        oppDrawCounts:[]}, 30000, false, 200000, 5000),
+      // normal SB vs a BB with chips behind: usual open/limp/fold
+      sbVsNormalBb: run({phase:"pre", toCall:5000, currentBet:10000,
+        minRaiseInc:10000, raises:0, posCat:"SB", posLabel:"SB",
+        activeCount:2, canRaise:true, oppDrawCounts:[]},
+        30000, false, 200000, 5000),
+      // BB closing against a short all-in raise: tiny price, call
+      bbTinyCall: run({phase:"pre", toCall:2000, currentBet:12000,
+        minRaiseInc:10000, raises:1, posCat:"BB", posLabel:"BB",
+        activeCount:2, canRaise:false, facingAllInOnly:true,
+        closingAction:true, oppDrawCounts:[]}, 37000, false, 200000, 10000),
+      // heads-up vs an all-in pre-draw: call/fold only, no jam back
+      huVsAllInPre: run({phase:"pre", toCall:20000, currentBet:30000,
+        minRaiseInc:20000, raises:1, posCat:"BB", posLabel:"BB",
+        activeCount:2, canRaise:false, facingAllInOnly:true,
+        closingAction:true, oppDrawCounts:[]}, 60000, false, 200000, 10000),
+      // post-draw first to act vs an all-in: check only, no bet
+      postVsAllInCheck: run({phase:"post", toCall:0, currentBet:0,
+        minRaiseInc:10000, raises:0, posCat:"SB", posLabel:"SB",
+        activeCount:2, canRaise:false, facingAllInOnly:true,
+        ownDrawCount:1, oppDrawCounts:[1], postRank:0, checkedTo:false},
+        40000, true),
+      // post-draw facing an all-in bet: call/fold only, no raise
+      postVsAllInFacing: run({phase:"post", toCall:15000, currentBet:15000,
+        minRaiseInc:15000, raises:1, posCat:"BB", posLabel:"BB",
+        activeCount:2, canRaise:false, facingAllInOnly:true,
+        closingAction:true, ownDrawCount:1, oppDrawCounts:[1],
+        postRank:1, checkedTo:false, bettorDrawCount:1}, 55000, true),
+      // raise not reopened (short all-in): call/fold only
+      raiseBlockedPre: run({phase:"pre", toCall:4000, currentBet:14000,
+        minRaiseInc:10000, raises:2, posCat:"BTN", posLabel:"BTN",
+        activeCount:3, canRaise:false, raiseBlocked:true,
+        oppDrawCounts:[]}, 50000, false, 200000, 10000)};
+    Object.assign(S, saved);
     return out;
   };
   window.__seatDrawSample = (n) => {
