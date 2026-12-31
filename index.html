@@ -1058,7 +1058,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-31-nine-low-two-bet-pot-ip</p>
+    <p class="build-tag">build 2026-12-31-pre-pat-auto-burn</p>
 
   </section>
 
@@ -5878,8 +5878,10 @@ function setHeroAway(on, force){
    selection stays open — through the chip collection and while
    opponents declare — and fold / check-fold pre-selection does
    not exist: a check just made can never linger as, or turn
-   into, a pre-fold. Discard/pat selection is kept into the
-   declaration turn, where the hero still confirms manually.
+   into, a pre-fold. A pat reservation is kept into the
+   declaration turn and executes automatically there, like
+   fold / check-fold; pre-selected discard cards are kept too
+   and still confirmed manually with the declaration button.
    Everything resets at phase changes and when the hand ends, and
    folding clears the draw selection. The action area keeps its
    fixed size in every state. */
@@ -6445,6 +6447,18 @@ function heroDrawDecision(){
       sleep(220).then(() => resolve(hero().stack > 0 ? null : []));
       return;
     }
+    if (!AUTO && S.prePat){
+      // pre-selected pat executes as soon as the declaration turn
+      // arrives, exactly like pre-fold / check-fold; re-tapping
+      // the reservation before the turn is how it is cancelled,
+      // and selecting a discard card cancels it too
+      S.prePat = false; S.discardSel = new Set();
+      S.heroDrawDeadReason = "";
+      setWaitMsg("アクション予約：パット", "");
+      sleep(220).then(() => { S.heroActedAt = performance.now();
+        resolve([]); });
+      return;
+    }
     if (AUTO){
       const fake = Object.assign({}, hero(), {skill:"strong", pers:{loose:0, aggro:.55, station:-.2, bluff:.38, slow:1, gamble:.5}});
       const opp = tableById(S.heroTableId).seats.map(id => S.players[id])
@@ -6453,8 +6467,9 @@ function heroDrawDecision(){
       sleep(rf(2000, 5000)).then(() => resolve(aiDraw(fake, {oppDrawCounts:opp})));
       return;
     }
-    // pre-selected discards / pat carry into the declaration turn;
+    // pre-selected discards carry into the declaration turn;
     // confirming with the button is still the declaration itself
+    // (a pat reservation never reaches here: it auto-pats above)
     renderHeroCards(true);
     S.heroDrawDeadReason = "";
     const box = $("actions"); box.innerHTML = "";
@@ -6473,8 +6488,7 @@ function heroDrawDecision(){
     row.appendChild(btn); box.appendChild(row);
     const hint = document.createElement("div"); hint.className = "raise-box wait-box";
     hint.innerHTML = '<div class="big">捨てるカードをタップ</div>' +
-      '<div class="small">' + (S.prePat ? "パット予約中。そのまま確定できます"
-        : S.discardSel.size ? "予約済み。そのまま確定できます"
+      '<div class="small">' + (S.discardSel.size ? "予約済み。そのまま確定できます"
         : "選ばなければパット（交換しない）") + "</div>";
     box.appendChild(hint);
     updateDrawBtn();
@@ -8949,10 +8963,16 @@ async function runDrawPhase(order){
     drawTracePush("declare", {playerId:p.id, pos:p.posLabel, count:discards.length,
       forward:drawOrder.map(q => q.id + ":" + (q.visForward || 0)).join(" "),
       declared:declarations.map(d => d.p.id + ":" + d.discards.length).join(" ")});
-    await sleep(discards.length === 0 ? rf(700, 1000) : rf(600, 900));
-    if (S.ended) return null;
-    S.actingId = -1; renderSeats();
-    await sleep(rf(220, 420)); if (S.ended) return null;
+    if (p === drawOrder[drawOrder.length - 1]){
+      // last declaration: no beat at all — the dealer burns
+      // immediately and delivery follows (see below)
+      S.actingId = -1; renderSeats();
+    } else {
+      await sleep(discards.length === 0 ? rf(700, 1000) : rf(600, 900));
+      if (S.ended) return null;
+      S.actingId = -1; renderSeats();
+      await sleep(rf(220, 420)); if (S.ended) return null;
+    }
   }
 
   const totalDraw = declarations.reduce((a, d) => a + d.discards.length, 0);
@@ -8970,7 +8990,10 @@ async function runDrawPhase(order){
   renderSeats(); renderHeroCards(false);
   drawTracePush("declarations-complete", {totalDraw,
     forward:drawOrder.map(q => q.id + ":" + (q.visForward || 0)).join(" ")});
-  await sleep(rf(750, 1050)); if (S.ended) return null;
+  // no wait once every declaration is in: the burn card goes in
+  // immediately (a stub-short reshuffle, when the procedure
+  // requires one, is the only thing that can come first), and
+  // replacement delivery follows straight after it
 
   const plan = planDrawProcedure(S.cardState, totalDraw);
   S.lastDrawProcedure = plan;
@@ -13458,6 +13481,23 @@ if (TEST){
     out.afterPatSelect = snap();
     if ($("prePatBtn")) $("prePatBtn").click(); // re-tap cancels
     out.afterPatRetap = snap();
+    // reserve pat again and let the declaration turn arrive: it
+    // must pat automatically, with no manual confirmation button
+    if ($("prePatBtn")) $("prePatBtn").click();
+    out.afterPatReselect = snap();
+    S.actingId = 0; // hero's declaration turn
+    const autoDraw = heroDrawDecision();
+    out.atAutoPatTurn = Object.assign(snap(),
+      {actionsText:$("actions").textContent,
+       drawBtnShown:!!$("drawBtn")});
+    out.autoPatResult = await autoDraw; // [] = pat, unconfirmed
+    out.afterAutoPat = snap();
+    // with no reservation the declaration is still manual
+    const manualDraw = heroDrawDecision();
+    out.atManualTurn = Object.assign(snap(),
+      {drawBtnShown:!!$("drawBtn")});
+    if ($("drawBtn")) $("drawBtn").click();
+    out.manualResult = await manualDraw;
     return out;
   };
   /* Dealing-time pre-selection + BB check/fold verification
