@@ -1058,7 +1058,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-31-hand-level-blinds</p>
+    <p class="build-tag">build 2026-12-31-nine-ten-low-value-bets</p>
 
   </section>
 
@@ -4596,14 +4596,23 @@ function potPresetAmount(frac, pot, currentBet, toCall, minRaiseTo, maxTo){
 }
 
 /* ---------- AI post-draw decision ----------
-   The strong ("iron") players follow the reference lines closely:
-   who holds the nut advantage decides who attacks. A pat hand
-   facing a draw mostly checks and defends by bet size; the
-   drawing side bets by the strength it made, with 7-lows and
-   bluffs spread over every size, strong 8-lows carrying the big
-   sizes and good 9-lows the medium ones. Draw against draw, the
-   out-of-position side keeps many 7/8-lows in its checking range
-   and leads small with 9-lows; in position it bets after a check.
+   The strong ("iron") players follow the reference lines closely,
+   bent toward live play for 9-lows: in a live game a 9-low
+   value-bets far more often than the reference line suggests --
+   a pat 9-low leads into a draw (96-low more than 97/98-low)
+   instead of checking everything, a drawn 97/98-low bets in
+   position against a pat instead of mostly checking back, and
+   9-lows keep betting multiway instead of shutting down. The
+   7/8-lows pat against a draw still check a little more often
+   than the 9-lows (they can trap and check-raise; the 9-low
+   charges the draw), but they no longer check everything
+   either. Sizes stay ordered by strength: 9-lows bet small to
+   medium, never as big as 7/8-lows. The drawing side bets by
+   the strength it made, with 7-lows and bluffs spread over
+   every size and strong 8-lows carrying the big sizes. Draw
+   against draw, the out-of-position side keeps many 7/8-lows
+   in its checking range and leads small with 9-lows; in
+   position it bets after a check.
    Call lines are monotone in bet size: the bigger the bet, the
    stronger a hand is needed to continue.
    Mid players drift a little from those lines (check frequencies,
@@ -4612,7 +4621,10 @@ function potPresetAmount(frac, pot, currentBet, toCall, minRaiseTo, maxTo){
    bluffing far too much or far too little, monotone sizing).
    Personality bends every line further: stations call wider,
    aggressive types bluff and raise more, passive types check
-   and call instead of raising. */
+   and call instead of raising. Wide-betting types (aggressive,
+   bluff-heavy) also value-bet a good T-low (T7/T8) small --
+   draw against draw, in position and against a pat above all --
+   where a passive type checks it back almost always. */
 function aiPostDraw(p, ctx){
   return sanitizeDecision(aiPostDrawInner(p, ctx), p, ctx, "post");
 }
@@ -4633,6 +4645,15 @@ function aiPostDrawInner(p, ctx){
   const strong8 = top === 8 && (second <= 6 || (second === 7 && third <= 6));
   const weak8 = top === 8 && !strong8;               // never true
   const good9 = top === 9 && second <= 6;            // 96-low or better
+  const goodT = top === 10 && second <= 8;           // T7/T8-low
+  // how wide this player bets: aggressive, bluff-heavy (and a
+  // little loose) types value-bet even T-lows live, passive
+  // types almost never do. 0 for a passive/neutral personality,
+  // near 1 only for the widest aggressive types.
+  const wide = clamp(Math.max(0, pers.aggro) * 0.65
+    + clamp((pers.bluff - 0.28) / 0.35, 0, 1) * 0.35
+    + Math.max(0, pers.loose) * 0.15, 0, 1);
+  const wideT = rate => wide * rate; // T-low bet floor for wide types
   const g = gambleIntensity(p);
   const maxTo = p.betRound + p.stack;
   const ownDraw = ctx.ownDrawCount != null ? ctx.ownDrawCount
@@ -4696,13 +4717,16 @@ function aiPostDrawInner(p, ctx){
   };
   // value sizing by made strength, shared by the attacking lines:
   // 7-lows use every size (large-heavy), strong 8-lows the large
-  // sizes, weak 8-lows around pot, 9-lows small-to-medium
+  // sizes, weak 8-lows around pot, 9-lows small-to-medium (a
+  // touch bigger than before -- live 9-low value bets are not
+  // all minimum probes -- but still clearly below 7/8-low sizes)
   const valueSize = () => {
     if (shallow && score >= 83 && rnd() < 0.65) return betTo(2, true);
     if (top <= 7) return betTo(pickFrac([[.3,1],[.5,2],[.75,2],[1,2],[1.5,2],[2,1]]));
     if (strong8) return betTo(pickFrac([[1,1],[1.5,3],[2,2]]));
     if (weak8) return betTo(pickFrac([[.75,2],[1,3],[1.5,1]]));
-    return betTo(pickFrac(skill === 0 ? [[.3,2],[.5,3]] : [[.3,2],[.5,3],[.75,1]])); // 9-low
+    return betTo(pickFrac0(skill === 0 ? [[.3,1],[.5,3],[.75,2]]
+      : [[.3,1],[.5,2],[.75,2],[1,1]])); // 9-low
   };
   const bluffSize = big => betTo(pickFrac(big
     ? (skill === 0 ? [[1,2],[1.5,2],[2,1]] : [[.75,1],[1,2],[1.5,2],[2,1]])
@@ -4715,81 +4739,140 @@ function aiPostDrawInner(p, ctx){
     const aggroAdj = pers.aggro * [0.04, 0.09, 0.14][skill];
     if (selfPat && !oppPat){
       // pat vs draw: the drawing side holds the nut advantage,
-      // so the pat side checks -- out of position with everything,
-      // in position mostly, betting a little with 9-low or better.
+      // but live pat hands -- 9-lows above all -- still lead for
+      // value and to charge the draw instead of checking
+      // everything. 96-low leads most, 97/98-low a little less,
+      // and 7/8-lows slightly less than the 9-lows (they keep a
+      // trapping / check-raising slice). Mid players lead a bit
+      // more than the iron line and beginners most of all, as
+      // before -- nobody sits on a pat 9-low and never bets it.
       // Against a weak draw (2+ cards) the advantage flips and a
-      // slice of 7/8-lows (value) and weak T-lows (bluff) shoves.
+      // slice of 9-low or better (value) and weak T-lows (bluff)
+      // shoves.
       const weakOpp = !multiway && oppDrewMax >= 2;
       if (isOOP){
         if (weakOpp && top <= 8){ betP = [0.18, 0.3, 0.5][skill]; kind = "allin"; }
+        else if (weakOpp && good9){ betP = [0.55, 0.62, 0.75][skill];
+          kind = shallow ? "allin" : "patbet"; }
+        else if (weakOpp && top === 9){ betP = [0.42, 0.52, 0.66][skill];
+          kind = shallow ? "allin" : "patbet"; }
         else if (weakOpp && top === 10 && second >= 8){
           betP = [0.06, 0.1, 0.18][skill] * bluffScale; kind = "allin"; }
-        else if (top <= 8) betP = [0, 0.12, 0.45][skill];
-        else if (top === 9) betP = [0, 0.08, 0.35][skill];
-        else if (top === 10) betP = [0, 0.03, 0.18][skill];
-        else betP = [0, 0.02, 0.1][skill] * bluffScale;
-        kind = kind === "allin" ? kind : "patbet";
+        else if (top <= 8) betP = [0.25, 0.35, 0.55][skill];
+        else if (good9) betP = [0.42, 0.52, 0.68][skill];
+        else if (top === 9) betP = [0.3, 0.42, 0.6][skill];
+        else if (top === 10) betP = Math.max([0.05, 0.1, 0.24][skill],
+          wideT(goodT ? [0.38, 0.48, 0.6][skill] : [0.2, 0.3, 0.42][skill]));
+        else betP = [0.02, 0.04, 0.12][skill] * bluffScale;
+        kind = kind === "allin" ? kind : top === 10 ? "smallT" : "patbet";
       } else {
-        if (top <= 8) betP = [0.2, 0.35, 0.65][skill];
-        else if (top === 9) betP = [0.12, 0.25, 0.55][skill];
-        else if (top === 10) betP = [0.04, 0.12, 0.3][skill];
-        else betP = [0.02, 0.05, 0.12][skill] * bluffScale;
-        kind = "patbet";
+        if (weakOpp && top <= 9) betP = [0.65, 0.72, 0.85][skill];
+        else if (top <= 8) betP = [0.45, 0.55, 0.72][skill];
+        else if (good9) betP = [0.58, 0.66, 0.8][skill];
+        else if (top === 9) betP = [0.42, 0.54, 0.7][skill];
+        else if (top === 10) betP = Math.max([0.1, 0.18, 0.36][skill],
+          wideT(goodT ? [0.5, 0.6, 0.7][skill] : [0.28, 0.38, 0.5][skill]));
+        else betP = [0.03, 0.06, 0.14][skill] * bluffScale;
+        kind = top === 10 ? "smallT" : "patbet";
       }
     } else if (!selfPat && oppPat){
       // draw vs pat: attack with what was made; check T-lows,
-      // bluff about a quarter of J-lows and pairs. A weak draw
-      // (2+ cards) only value-bets its strong 9-lows, small.
+      // bluff about a quarter of J-lows and pairs. A drawn
+      // 97/98-low bets for value in position too -- live it is
+      // not checked back most of the time -- just less often
+      // than a 96-low, and mid/beginner players bet it more
+      // often than the iron line, as before. A weak draw
+      // (2+ cards) value-bets its 9-lows small.
       const weakSelf = ownDraw >= 2;
       if (weakSelf && top <= 8){ betP = 0.92; kind = "value"; }
       else if (weakSelf){
-        if (good9){ betP = 0.85; kind = "small"; }
-        else if (top === 9){ betP = [0.25, 0.4, 0.6][skill]; kind = "small"; }
-        else if (top === 10){ betP = [0.03, 0.1, 0.28][skill]; kind = "small"; }
+        if (good9){ betP = 0.88; kind = "small9"; }
+        else if (top === 9){ betP = [0.5, 0.6, 0.72][skill]; kind = "small9"; }
+        else if (top === 10){
+          betP = Math.max(goodT ? [0.05, 0.14, 0.34][skill] : [0.02, 0.07, 0.22][skill],
+            wideT(goodT ? [0.4, 0.5, 0.6][skill] : [0.22, 0.32, 0.44][skill]));
+          kind = "smallT";
+        }
         else { betP = 0.15 * bluffScale; kind = "bluffSmall"; }
       } else if (top <= 8){ betP = [0.92, 0.9, 0.88][skill]; kind = "value"; }
       else if (top === 9){
-        betP = good9 ? [0.88, 0.85, 0.82][skill]
-          : isIP ? [0.18, 0.35, 0.6][skill] : [0.8, 0.78, 0.75][skill];
+        betP = good9 ? [0.9, 0.88, 0.85][skill]
+          : isIP ? [0.55, 0.65, 0.78][skill] : [0.85, 0.82, 0.8][skill];
         kind = "value";
       }
-      else if (top === 10){ betP = [0.02, 0.1, 0.28][skill]; kind = "small"; }
+      else if (top === 10){
+        // a good T-low (T7/T8) is a value bet for wide types,
+        // above all in position against a pat that checked;
+        // passive types still mostly check it back
+        betP = Math.max(goodT ? [0.06, 0.16, 0.36][skill] : [0.02, 0.08, 0.24][skill],
+          wideT(goodT ? (isIP ? [0.55, 0.65, 0.75] : [0.45, 0.55, 0.65])[skill]
+                      : [0.28, 0.38, 0.48][skill]));
+        kind = "smallT";
+      }
       else { betP = 0.25 * bluffScale; kind = "bluffBig"; }
       if (shallow && good9) betP = Math.max(betP, 0.92); // 96-low shoves shallow
     } else if (!selfPat && !oppPat){
       // draw vs draw: out of position keeps half its 7-lows and
       // more than half its 8-lows in the checking range (small
-      // bets with the rest) and leads small with 9-lows; in
-      // position after a check it bets 7/8-lows bigger, 9-lows
-      // small, and mostly checks back T-lows and worse.
+      // bets with the rest) and leads with 9-lows; in position
+      // after a check it bets 7/8-lows bigger and 9-lows small.
+      // 9-lows bet at a high rate at every skill level (the
+      // iron line most, beginners only a little less). T-lows
+      // are mostly checked back by passive types, but wide
+      // types value-bet a good T-low (T7/T8) at a real
+      // frequency, in position above all.
       if (isOOP){
         if (top <= 7){ betP = [0.5, 0.65, 0.88][skill]; kind = "small"; }
         else if (top === 8){ betP = [0.42, 0.58, 0.85][skill]; kind = "small"; }
-        else if (top === 9){ betP = [0.85, 0.75, 0.6][skill]; kind = "small"; }
+        else if (top === 9){ betP = [0.88, 0.84, 0.8][skill]; kind = "small9"; }
         else if (top === 10){
-          betP = (second <= 7 ? [0.22, 0.35, 0.55] : [0.05, 0.15, 0.35])[skill];
-          kind = "small";
+          betP = Math.max(goodT ? [0.22, 0.35, 0.55][skill] : [0.05, 0.15, 0.35][skill],
+            wideT(goodT ? [0.5, 0.6, 0.7][skill] : [0.25, 0.35, 0.45][skill]));
+          kind = "smallT";
         } else { betP = (ev.cat === 0 ? 0.06 : 0.12) * bluffScale; kind = "bluffSmall"; }
       } else {
         if (top <= 8){ betP = [0.9, 0.88, 0.86][skill]; kind = "value"; }
-        else if (top === 9){ betP = [0.82, 0.8, 0.75][skill]; kind = "small"; }
-        else if (top === 10){ betP = [0.22, 0.38, 0.6][skill]; kind = "small"; }
+        else if (top === 9){ betP = [0.86, 0.84, 0.82][skill]; kind = "small9"; }
+        else if (top === 10){
+          betP = Math.max(goodT ? [0.25, 0.4, 0.6][skill] : [0.08, 0.18, 0.38][skill],
+            wideT(goodT ? [0.7, 0.78, 0.85][skill] : [0.35, 0.45, 0.55][skill]));
+          kind = "smallT";
+        }
         else if (ev.cat === 0){ betP = 0.04 * bluffScale; kind = "bluffSmall"; }
         else { betP = 0.18 * bluffScale; kind = "bluffBig"; }
       }
     } else {
-      // pat vs pat: rare; check out of position, bet a little
-      // with 9-low or better in position
-      if (isOOP){ betP = top <= 8 ? [0.12, 0.25, 0.5][skill] : [0.02, 0.08, 0.25][skill]; }
-      else { betP = top <= 9 ? [0.35, 0.5, 0.72][skill] : [0.04, 0.12, 0.3][skill]; }
-      kind = "patbet";
+      // pat vs pat: rare; 9-low or better bets at a live rate
+      // in position and leads a fair slice out of position,
+      // 96-low most; wide types bet a good T-low small too
+      if (isOOP){
+        if (top <= 8) betP = [0.35, 0.45, 0.62][skill];
+        else if (good9) betP = [0.4, 0.5, 0.65][skill];
+        else if (top === 9) betP = [0.28, 0.4, 0.58][skill];
+        else if (top === 10) betP = Math.max([0.04, 0.1, 0.28][skill],
+          wideT(goodT ? [0.35, 0.45, 0.58][skill] : [0.18, 0.28, 0.4][skill]));
+        else betP = [0.02, 0.06, 0.18][skill] * bluffScale;
+      } else {
+        if (top <= 8) betP = [0.55, 0.65, 0.8][skill];
+        else if (good9) betP = [0.6, 0.68, 0.82][skill];
+        else if (top === 9) betP = [0.45, 0.56, 0.72][skill];
+        else if (top === 10) betP = Math.max([0.08, 0.16, 0.34][skill],
+          wideT(goodT ? [0.48, 0.58, 0.68][skill] : [0.25, 0.35, 0.46][skill]));
+        else betP = [0.03, 0.08, 0.2][skill] * bluffScale;
+      }
+      kind = top === 10 ? "smallT" : "patbet";
     }
     if (betP > 0) betP = clamp(betP + (kind.startsWith("bluff") ? 0 : aggroAdj)
       + g * 0.25 - bub.aggro * 0.02, 0, 0.97);
-    if (multiway && !selfPat) betP *= top <= 8 ? 0.8 : 0.55;
+    // multiway decay: 9-lows keep betting (only a mild cut);
+    // T-lows and worse still shut down as before, and a pat
+    // hand was never decayed
+    if (multiway && !selfPat) betP *= top <= 8 ? 0.8 : top === 9 ? 0.78 : 0.55;
     if (rnd() >= betP) return {type:"check"};
     if (kind === "allin") return betTo(2, true);
     if (kind === "value") return valueSize();
+    if (kind === "small9") return betTo(pickFrac0([[.3,2],[.5,3],[.75,2]]));
+    if (kind === "smallT") return betTo(pickFrac0([[.3,3],[.5,2]]));
     if (kind === "small") return betTo(pickFrac([[.3,3],[.5,2],[.75,1]]));
     if (kind === "bluffBig") return bluffSize(true);
     if (kind === "bluffSmall") return bluffSize(false);
@@ -4844,7 +4927,7 @@ function aiPostDrawInner(p, ctx){
     if (top <= 7 || strong8){ raiseP = [0.82, 0.7, 0.55][skill]; contP = 0.98; }
     else if (weak8){ raiseP = [0.38, 0.34, 0.3][skill]; contP = frac > 2.2 ? 0.55 : 0.92; }
     else if (top === 9){
-      raiseP = [0.03, 0.07, 0.15][skill];
+      raiseP = good9 ? [0.08, 0.12, 0.2][skill] : [0.04, 0.08, 0.16][skill];
       contP = clamp(0.62 - frac * 0.16 + pers.station * 0.18
         + [0, 0.08, 0.25][skill] - bub.call * 0.03, 0.05, 0.9);
     }
@@ -4866,13 +4949,13 @@ function aiPostDrawInner(p, ctx){
   if (selfPat && bettorDraw > 0 && isOOP){
     // check-raise: 7-lows and strong 8-lows (87642-class included) for
     // value, weak 8-lows mixed, a few percent of T-lows as the
-    // bluff slice; 9-lows just call. Skill drift runs downward
-    // from the reference line (mid/beginner under-raise), never
-    // above it.
+    // bluff slice; 9-lows mostly call but check-raise a small
+    // value slice live, 96-low more than 97/98-low.
     if (top <= 7) raiseP = [0.85, 0.72, 0.55][skill];
     else if (strong8) raiseP = [0.82, 0.7, 0.55][skill];
     else if (weak8) raiseP = [0.55, 0.5, 0.42][skill];
-    else if (top === 9) raiseP = [0, 0.04, 0.14][skill];
+    else if (top === 9) raiseP = good9 ? [0.1, 0.14, 0.22][skill]
+      : [0.04, 0.08, 0.16][skill];
     else if (top === 10) raiseP = 0.05 * bluffScale;
     else raiseP = 0.02 * bluffScale;
   } else if (selfPat && bettorDraw > 0 && isIP){
@@ -4884,16 +4967,18 @@ function aiPostDrawInner(p, ctx){
     } else if (strong8){ raiseP = [0.8, 0.68, 0.55][skill]; raiseAllinP = 0.35; }
     else if (weak8) raiseP = [0.48, 0.44, 0.38][skill];
     else if (top === 10 && second >= 9) raiseP = 0.03 * bluffScale;
-    else if (top <= 9) raiseP = [0, 0.04, 0.14][skill];
+    else if (top === 9) raiseP = good9 ? [0.08, 0.12, 0.2][skill]
+      : [0.03, 0.07, 0.15][skill];
   } else if (!selfPat && bettorDraw > 0 && isOOP){
     // draw vs draw check-raise: 7-lows and strong 8-lows
     // mostly, weak 8-lows mixed, bluff candidates rarely;
-    // 9-lows check-call
+    // 9-lows mostly check-call with a small value-raise slice
     if (top <= 7) raiseP = [0.78, 0.66, 0.52][skill];
     else if (strong8) raiseP = [0.76, 0.65, 0.52][skill];
     else if (weak8) raiseP = [0.52, 0.47, 0.4][skill];
-    else if (top === 9) raiseP = [0, 0.05, 0.16][skill];
-    else if (top === 10) raiseP = 0.03 * bluffScale;
+    else if (top === 9) raiseP = good9 ? [0.08, 0.12, 0.2][skill]
+      : [0.03, 0.07, 0.15][skill];
+    else if (top === 10) raiseP = Math.max(0.03 * bluffScale, wideT(0.07));
     else raiseP = 0.07 * bluffScale;
   } else if (!selfPat && bettorDraw > 0 && isIP){
     // facing an out-of-position lead: raise 7/8-lows and a
@@ -4901,20 +4986,23 @@ function aiPostDrawInner(p, ctx){
     if (top <= 7) raiseP = [0.74, 0.62, 0.5][skill];
     else if (strong8) raiseP = [0.72, 0.62, 0.52][skill];
     else if (weak8) raiseP = [0.5, 0.46, 0.4][skill];
-    else if (top === 9) raiseP = [0, 0.05, 0.16][skill];
-    else if (top === 10) raiseP = 0.03 * bluffScale;
+    else if (top === 9) raiseP = good9 ? [0.08, 0.12, 0.2][skill]
+      : [0.03, 0.07, 0.15][skill];
+    else if (top === 10) raiseP = Math.max(0.03 * bluffScale, wideT(0.07));
     else raiseP = 0.09 * bluffScale;
   } else {
-    // pat bettor or pat vs pat: value-raise the top, little else
+    // pat bettor or pat vs pat: value-raise the top, a small
+    // 9-low slice, little else
     if (top <= 7) raiseP = [0.82, 0.7, 0.55][skill];
     else if (strong8) raiseP = [0.8, 0.68, 0.55][skill];
     else if (weak8) raiseP = [0.54, 0.49, 0.42][skill];
-    else if (top === 9) raiseP = [0.05, 0.1, 0.2][skill];
-    else raiseP = 0.04 * bluffScale;
+    else if (top === 9) raiseP = good9 ? [0.12, 0.16, 0.24][skill]
+      : [0.06, 0.11, 0.2][skill];
+    else raiseP = Math.max(0.04 * bluffScale, top === 10 ? wideT(0.06) : 0);
   }
   if (top >= 10) raiseP *= clamp(1.2 / (frac + 0.2), 0.25, 1); // bluff-raise less into big bets
   if ((ctx.raises || 0) >= 2) raiseP *= top <= 7 ? 0.7 : 0.35;
-  if (multiway) raiseP *= top <= 8 ? 0.6 : 0.15;
+  if (multiway) raiseP *= top <= 8 ? 0.6 : top === 9 ? 0.4 : 0.15;
   // passive personality only bends a value raise (top <= 8)
   // partway toward a call; aggressive types raise in full
   const aggroRaiseAdj = pers.aggro * [0.05, 0.09, 0.13][skill]
@@ -4922,7 +5010,8 @@ function aiPostDrawInner(p, ctx){
   raiseP = clamp(raiseP + aggroRaiseAdj
     - bub.aggro * 0.02, 0, 0.96) * (S.handForHand ? 0.85 : 1);
   if (rnd() < raiseP)
-    return raiseWith(top <= 8 ? [[.75,2],[1,3],[1.5,2]] : [[1,2],[1.5,2]],
+    return raiseWith(top <= 8 ? [[.75,2],[1,3],[1.5,2]]
+      : top === 9 ? [[.5,2],[.75,2],[1,1]] : [[1,2],[1.5,2]],
       raiseAllinP || (shallow && top <= 8 ? 0.55 : 0));
   return rnd() < callProb ? {type:"call"} : {type:"fold"};
 }
