@@ -1058,7 +1058,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-31-nine-ten-low-value-bets</p>
+    <p class="build-tag">build 2026-12-31-nine-low-two-bet-pot-ip</p>
 
   </section>
 
@@ -1658,6 +1658,10 @@ const S = {
   players:[], tables:[], heroTableId:0,
   level:1, levelEndAt:0, announcedLevel:1, onBreak:false, breakEndAt:0, pendingBreak:false,
   handLevel:null, handBlinds:null,
+  // pre-draw action of the hand in progress, for post-draw reads:
+  // how many raises there were and the final bet level in BB
+  // (1 raise at ~3BB = a 2-bet pot, 2+ = a 3-bet pot or bigger)
+  preDrawRaises:null, preDrawBetBB:null,
   totalEntries:0, entryTarget:0, initialCount:0, nextRivalIdx:0, fieldRange:{min:75,max:85,label:"80前後",center:80},
   stats:{newEntries:0, bustEligible:0, reentryDecided:0, reentryCompleted:0, bustTotal:0,
     bustFinalEligible:0, reentryFinalDecided:0, gambleAllins:0, dealerChanges:0,
@@ -4602,7 +4606,12 @@ function potPresetAmount(frac, pot, currentBet, toCall, minRaiseTo, maxTo){
    a pat 9-low leads into a draw (96-low more than 97/98-low)
    instead of checking everything, a drawn 97/98-low bets in
    position against a pat instead of mostly checking back, and
-   9-lows keep betting multiway instead of shutting down. The
+   9-lows keep betting multiway instead of shutting down. In a
+   2-bet pot (pre-draw ended at an open and calls, or smaller)
+   an in-position 9-low -- pat or drawn, heads-up or multiway --
+   value-bets almost always (~95%): live, nobody checks that
+   hand back in a small pot. In a 3-bet pot or bigger the rates
+   below stand as they are. The
    7/8-lows pat against a draw still check a little more often
    than the 9-lows (they can trap and check-raise; the 9-low
    charges the draw), but they no longer check everything
@@ -4670,6 +4679,16 @@ function aiPostDrawInner(p, ctx){
     : (["BTN", "CO", "BTN/SB"].includes(ctx.posLabel || ctx.posCat) ? 1
       : ["MP", "HJ"].includes(ctx.posLabel || ctx.posCat) ? 0.5 : 0);
   const isOOP = postRank <= 0.34, isIP = postRank >= 0.66;
+  // 2-bet pot or smaller: pre-draw saw at most one raise and it
+  // stayed open-sized (a limp pot counts too). A huge open or a
+  // jam is not a small pot however few raises it took, and a
+  // 3-bet pot keeps the normal rates. Hand-built contexts with
+  // no pre-draw record fall back to the pot size in BB.
+  const smallPot = ctx.preDrawRaises != null
+    ? ctx.preDrawRaises <= 1 &&
+      (ctx.preDrawBetBB == null || ctx.preDrawBetBB <= 4.5)
+    : S.pot <= bb * 13;
+  const ipNineSmallPot = isIP && top === 9 && smallPot;
   const checkedTo = ctx.checkedTo != null ? ctx.checkedTo
     : (ctx.toCall === 0 && isIP);
   const bettorDraw = ctx.bettorDrawCount != null ? ctx.bettorDrawCount
@@ -4864,10 +4883,14 @@ function aiPostDrawInner(p, ctx){
     }
     if (betP > 0) betP = clamp(betP + (kind.startsWith("bluff") ? 0 : aggroAdj)
       + g * 0.25 - bub.aggro * 0.02, 0, 0.97);
+    // 2-bet pot, in position, 9-low: bet almost always, pat or
+    // drawn, heads-up or multiway -- no multiway decay either.
+    // The size stays the usual 9-low small-to-medium kind above.
+    if (ipNineSmallPot) betP = Math.max(betP, 0.95);
     // multiway decay: 9-lows keep betting (only a mild cut);
     // T-lows and worse still shut down as before, and a pat
     // hand was never decayed
-    if (multiway && !selfPat) betP *= top <= 8 ? 0.8 : top === 9 ? 0.78 : 0.55;
+    else if (multiway && !selfPat) betP *= top <= 8 ? 0.8 : top === 9 ? 0.78 : 0.55;
     if (rnd() >= betP) return {type:"check"};
     if (kind === "allin") return betTo(2, true);
     if (kind === "value") return valueSize();
@@ -6483,6 +6506,10 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
   renderHeroCards(false); // cards were rendered disabled while dealing
   // order: player objects in seat order; returns when action complete or one player remains
   let currentBet = startBet, raises = raises0, lastRaiserLate = false, lastRaiser = null;
+  if (phase === "pre"){ // post-draw reads the pot this makes
+    S.preDrawRaises = raises0;
+    S.preDrawBetBB = startBet / handBlinds()[1];
+  }
   const acted = new Set();
   /* Players who already acted and then faced only a short
      all-in raise (less than a full raise): betting is not
@@ -6552,6 +6579,9 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
       // position .. 1 last / in position), whether action was
       // checked to this player, and whether they already acted
       ownDrawCount: p.drawCount,
+      // how big the pre-draw pot was made (2-bet vs 3-bet pot)
+      preDrawRaises: phase === "post" ? S.preDrawRaises : null,
+      preDrawBetBB: phase === "post" ? S.preDrawBetBB : null,
       bettorDrawCount: lastRaiser ? lastRaiser.drawCount : null,
       postRank: (() => { const rot = order.slice(firstIdx).concat(order.slice(0, firstIdx))
           .filter(q => q.inHand && !q.folded);
@@ -6673,6 +6703,10 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
           acted.forEach(id => raiseBlocked.add(id));
         }
         currentBet = to; S.currentBetRound = currentBet; raises++;
+        if (phase === "pre"){
+          S.preDrawRaises = raises;
+          S.preDrawBetBB = currentBet / bb;
+        }
         // an opponent's bet/raise does not cancel a pre-selected
         // check/fold: the selection moves to the fold button (the
         // one now offered) and folds on the hero's turn
@@ -9500,6 +9534,7 @@ async function playHeroHand(){
   // about to be posted. A level rise during the shuffle, the
   // betting or the draw only takes effect from the next hand.
   S.handLevel = S.level; S.handBlinds = [sb, bb, ante];
+  S.preDrawRaises = null; S.preDrawBetBB = null;
   S.pot = 0; S.centerPot = 0; S.centerPile = {}; S.chipsInFlight = 0;
   S.inFlightPile = {}; S.changeInFlight = 0; S.changeInFlightPile = {};
   S.nettedInFlight = 0;
@@ -12561,6 +12596,55 @@ if (TEST){
         for (let i = 0; i < N; i++)
           if (aiPostDraw(mk(f.ranks, skill), ctx).type === "raise") bet++;
         out.firstActionBetPct[name][skill] = +(100 * bet / N).toFixed(1);
+      }
+    }
+    Object.assign(S, saved);
+    return out;
+  };
+  /* 9-low in position by pot type (test only): bet rate and
+     average size (fraction of pot) for a neutral player, pat
+     and drawn, heads-up and 3-way, in a 2-bet pot (open 3BB +
+     call(s), pot 1,800 / 2,400 at Lv1) against a 3-bet pot
+     (3-bet to 9BB called, pot 4,000 / 5,800). */
+  window.__nineLowPotSample = (n) => {
+    const saved = {level:S.level, handForHand:S.handForHand, pot:S.pot};
+    S.level = 1; S.handForHand = false;
+    const N = n || 6000;
+    const mk = (ranks, skill) => ({cards:ranks.map((r, i) => ({r, s:i % 4})),
+      skill:skill || "strong", stack:28000, betRound:0, reentries:0,
+      pers:{loose:0, aggro:0, station:0, bluff:.3, slow:1, gamble:0}});
+    const hands = {"96":[9,6,5,3,2], "98":[9,8,6,4,2]};
+    const sits = {
+      patVsDraw:{ownDrawCount:0, hu:[1], mw:[1,1]},
+      drawnVsPat:{ownDrawCount:1, hu:[0], mw:[0,1]},
+      drawVsDraw:{ownDrawCount:1, hu:[1], mw:[1,1]},
+      patVsPat:{ownDrawCount:0, hu:[0], mw:[0,1]}};
+    const pots = {
+      twoBetHU:{pot:1800, preDrawRaises:1, preDrawBetBB:3, activeCount:2, mw:false},
+      twoBetMW:{pot:2400, preDrawRaises:1, preDrawBetBB:3, activeCount:3, mw:true},
+      threeBetHU:{pot:4000, preDrawRaises:2, preDrawBetBB:9, activeCount:2, mw:false},
+      threeBetMW:{pot:5800, preDrawRaises:2, preDrawBetBB:9, activeCount:3, mw:true}};
+    const out = {N, cells:{}};
+    for (const [sit, s] of Object.entries(sits)){
+      out.cells[sit] = {};
+      for (const [name, ranks] of Object.entries(hands)){
+        out.cells[sit][name] = {};
+        for (const [potName, pc] of Object.entries(pots)){
+          S.pot = pc.pot;
+          const ctx = {phase:"post", toCall:0, currentBet:0, minRaiseInc:200,
+            raises:0, activeCount:pc.activeCount, postRank:1, checkedTo:true,
+            ownDrawCount:s.ownDrawCount,
+            oppDrawCounts:pc.mw ? s.mw : s.hu,
+            preDrawRaises:pc.preDrawRaises, preDrawBetBB:pc.preDrawBetBB};
+          let bet = 0, sizeSum = 0;
+          for (let i = 0; i < N; i++){
+            const d = aiPostDraw(mk(ranks, ["strong","mid","beginner"][i % 3]), ctx);
+            if (d.type === "raise"){ bet++; sizeSum += d.to / pc.pot; }
+          }
+          out.cells[sit][name][potName] = {
+            betPct:+(100 * bet / N).toFixed(1),
+            avgSizeFrac:bet ? +(sizeSum / bet).toFixed(2) : null};
+        }
       }
     }
     Object.assign(S, saved);
