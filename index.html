@@ -1058,7 +1058,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-31-table-count</p>
+    <p class="build-tag">build 2026-12-31-hand-level-blinds</p>
 
   </section>
 
@@ -1657,6 +1657,7 @@ const S = {
   started:false, ended:false, struct:null,
   players:[], tables:[], heroTableId:0,
   level:1, levelEndAt:0, announcedLevel:1, onBreak:false, breakEndAt:0, pendingBreak:false,
+  handLevel:null, handBlinds:null,
   totalEntries:0, entryTarget:0, initialCount:0, nextRivalIdx:0, fieldRange:{min:75,max:85,label:"80前後",center:80},
   stats:{newEntries:0, bustEligible:0, reentryDecided:0, reentryCompleted:0, bustTotal:0,
     bustFinalEligible:0, reentryFinalDecided:0, gambleAllins:0, dealerChanges:0,
@@ -1713,6 +1714,19 @@ const alivePlayers = () => S.players.filter(p => p.alive);
 const remaining = () => alivePlayers().length;
 const totalChips = () => S.players.reduce((a,p) => a + (p.alive || p.pendingReentry ? p.stack : 0), 0);
 const curBlinds = () => blindsAt(S.level);
+/* The blinds a hero-table hand is actually played at are fixed
+   when playHeroHand posts them. The tournament clock may move
+   to the next level (or into a pending break) while that hand
+   is still running; the clock bar shows the new level, but
+   every amount inside the hand -- hero presets / default /
+   BB readout, CPU open and raise sizing, stack-depth bands,
+   chip-unit rounding and the BB conversion in the log -- keeps
+   using the hand's own level until the hand ends. The next
+   hand captures the then-current level. With no hand snapshot
+   (between hands, staged tests) this falls back to the clock. */
+const handLevel = () => S.handLevel || S.level;
+const handBlinds = () => S.handBlinds || curBlinds();
+const clearHandBlinds = () => { S.handLevel = null; S.handBlinds = null; };
 /* Open / raise sizing follows the effective depth, live-style:
    deep early (average stack 80BB+) opens are about 3BB; as the
    blinds rise and the average stack shallows, opens shrink
@@ -1723,7 +1737,7 @@ const curBlinds = () => blindsAt(S.level);
 function avgStackBB(){
   const alive = alivePlayers();
   if (!alive.length) return 100;
-  return alive.reduce((a, p) => a + p.stack, 0) / alive.length / curBlinds()[1];
+  return alive.reduce((a, p) => a + p.stack, 0) / alive.length / handBlinds()[1];
 }
 function openBaseBB(){
   const avg = avgStackBB();
@@ -2198,8 +2212,14 @@ function currentChipUnit(level){
   const removed = new Set(colorUpDenoms(level));
   return CHIP_DENOMS_ASC.find(d => !removed.has(d)) || 25000;
 }
+/* Amounts inside the hero hand round to that hand's chip unit:
+   crossing into a level whose blinds no longer need the 100
+   chip does not retire it mid-hand. Background-table commits
+   pass currentChipUnit() explicitly, because a background hand
+   that starts after the level rose is played at the new level. */
+const handChipUnit = () => currentChipUnit(handLevel());
 const roundToChipUnit = (amount, unit) =>
-  Math.round(amount / (unit || currentChipUnit())) * (unit || currentChipUnit());
+  Math.round(amount / (unit || handChipUnit())) * (unit || handChipUnit());
 function normalizeRaiseAmount(value, minTo, maxTo){
   if (value >= maxTo) return maxTo; // all-in is always exact
   return clamp(roundToChipUnit(value), minTo, maxTo);
@@ -2217,14 +2237,14 @@ function heroRaiseDefault(ctx, minTo, maxTo){
   const snap = (v, options) => options.reduce((best, o) =>
     Math.abs(o - v) < Math.abs(best - v) ? o : best, options[0]);
   if (ctx.phase === "pre" && !ctx.raises)
-    raw = curBlinds()[1] * snap(openBaseBB(), [2, 2.2, 2.5, 3, 3.5, 4]);
+    raw = handBlinds()[1] * snap(openBaseBB(), [2, 2.2, 2.5, 3, 3.5, 4]);
   else if (ctx.currentBet > 0 && ctx.phase === "pre")
     raw = ctx.currentBet * snap(avgStackBB() >= 45 ? 3
       : avgStackBB() >= 22 ? 2.5 : 2.2, [2, 2.2, 2.5, 3, 3.5, 4]);
   else if (ctx.currentBet > 0) raw = ctx.currentBet * 3;
   else if (ctx.phase === "post")
     raw = potPresetAmount(0.5, S.pot, ctx.currentBet, ctx.toCall, minTo, maxTo);
-  else raw = Math.max(curBlinds()[1], S.pot * 0.6);
+  else raw = Math.max(handBlinds()[1], S.pot * 0.6);
   return normalizeRaiseAmount(raw, minTo, maxTo);
 }
 const CONSOLIDATE_KEEP = {100:10, 500:10, 1000:15, 5000:10};
@@ -2444,7 +2464,9 @@ function chipSnapshot(){
     located:S.centerPot + frontTotal + (S.chipsInFlight || 0) -
       (S.nettedInFlight || 0),
     stacks, breakdowns,
-    chipUnit:currentChipUnit(), colorUpDenoms:colorUpDenoms(),
+    chipUnit:handChipUnit(), clockChipUnit:currentChipUnit(),
+    handLevel:handLevel(), handBlinds:handBlinds(),
+    colorUpDenoms:colorUpDenoms(),
     chip25000Introduced:S.chip25000Introduced,
     colorUpAdjustment:S.colorUpAdjustment,
     pilePhysicalTotal:stackPileTotal + frontPileTotal +
@@ -4034,7 +4056,7 @@ function persOf(p){
    aggression thresholds and to call thresholds separately. */
 function bubbleTight(p){
   if (!S.handForHand) return {aggro:0, call:0};
-  const bb = curBlinds()[1];
+  const bb = handBlinds()[1];
   const alive = S.players.filter(q => q.alive);
   const avg = alive.length ? alive.reduce((a, q) => a + q.stack, 0) / alive.length : 0;
   const ratio = avg > 0 ? p.stack / avg : 1;
@@ -4186,25 +4208,32 @@ function msToRegClose(){
   }
   return ms;
 }
-function gambleWindow(){ // 0 none / 0.5 two levels out / 0.85 pre-final / 1 final
-  if (!S.struct || !regOpen()) return 0;
-  if (S.level === S.struct.regClose) return 1;
-  if (S.level === S.struct.regClose - 1) return 0.85;
-  if (S.level === S.struct.regClose - 2) return 0.5;
+function gambleWindow(level){ // 0 none / 0.5 two levels out / 0.85 pre-final / 1 final
+  const lv = level || handLevel();
+  if (!S.struct || lv > S.struct.regClose) return 0;
+  if (lv === S.struct.regClose) return 1;
+  if (lv === S.struct.regClose - 1) return 0.85;
+  if (lv === S.struct.regClose - 2) return 0.5;
   return 0;
 }
-function gambleIntensity(pl){
-  if (!pl || pl.isHero || !regOpen() || pl.reentries >= MAX_REENTRY) return 0;
-  const win = gambleWindow();
+/* Hero-table CPU decisions use the hand's level by default.
+   Background tables pass the clock level: their abstract hand
+   starts when it resolves, so a level that rose during the
+   hero hand already applies there. */
+function gambleIntensity(pl, levelOverride){
+  const lv = levelOverride || handLevel();
+  if (!pl || pl.isHero || !S.struct || lv > S.struct.regClose ||
+      pl.reentries >= MAX_REENTRY) return 0;
+  const win = gambleWindow(lv);
   if (!win) return 0;
-  const bb = curBlinds()[1];
+  const bb = blindsAt(lv)[1];
   const stackBB = pl.stack / bb;
   if (stackBB > 18 && pl.stack > START_STACK * 0.6) return 0;
   if (pl.pers && pl.pers.gamble < 0.35) return 0; // stack defenders
   const shortness = clamp((19 - stackBB) / 11, 0.25, 1);
-  const closeness = S.level === S.struct.regClose
-    ? clamp(1 - msToRegClose() / levelDurationMs(S.level), 0.35, 1)
-    : S.level === S.struct.regClose - 1 ? 0.55 : 0.4;
+  const closeness = lv === S.struct.regClose
+    ? clamp(1 - msToRegClose() / levelDurationMs(lv), 0.35, 1)
+    : lv === S.struct.regClose - 1 ? 0.55 : 0.4;
   const persF = 0.75 + 0.45 * persOf(pl).gamble + persOf(pl).aggro * 0.12;
   return clamp(win * (0.45 + 0.55 * shortness) * (0.6 + 0.4 * closeness) * persF, 0, 1);
 }
@@ -4262,12 +4291,12 @@ function aiPreDraw(p, ctx){
   return sanitizeDecision(aiPreDrawInner(p, ctx), p, ctx, "pre");
 }
 function aiPreDrawInner(p, ctx){
-  const [sb, bb] = curBlinds();
+  const [sb, bb] = handBlinds();
   const cls = classify(p.cards);
   const stackBB = p.stack / bb;
   const pers = persOf(p);
   const skillAdj = p.skill === "strong" ? 1.2 : p.skill === "beginner" ? -1.2 : 0;
-  const postRegAdj = (!regOpen() && !S.handForHand && S.struct) ? 3.5 : 0;
+  const postRegAdj = (S.struct && handLevel() > S.struct.regClose && !S.handForHand) ? 3.5 : 0;
   const eff = cls.score + skillNoise(p) + skillAdj + pers.loose * 6
     + postRegAdj - (p.female ? 2 : 0); // loose plays wider; female: slightly tighter
   const bub = bubbleTight(p);
@@ -4588,7 +4617,7 @@ function aiPostDraw(p, ctx){
   return sanitizeDecision(aiPostDrawInner(p, ctx), p, ctx, "post");
 }
 function aiPostDrawInner(p, ctx){
-  const [sb, bb] = curBlinds();
+  const [sb, bb] = handBlinds();
   const pers = persOf(p);
   const bub = bubbleTight(p);
   const ev = evalHand(p.cards);
@@ -5057,7 +5086,8 @@ function renderStatus(){
     if (nowReal - _lastStatusRenderReal < 200) return;
     _lastStatusRenderReal = nowReal;
   }
-  const [sb, bb, ante] = curBlinds();
+  const [sb, bb, ante] = curBlinds(); // clock bar: the timer's level
+  const handBB = handBlinds()[1]; // hero stack readout: this hand's BB
   const [nsb, nbb, nante] = blindsAt(S.level + 1);
   if (S.ftPhoto){
     // photo break: the level clock is stopped, show the photo countdown
@@ -5155,7 +5185,7 @@ function renderStatus(){
   // on a re-entry it stays blank until the stack is handed over
   $("heroStack").innerHTML = stackNotYetHandedOver(h) ? ""
     : isAllIn(h) ? '0<span class="allin-pill">ALL-IN</span>'
-    : fmt(h.stack) + "・" + bbStr(h.stack, bb);
+    : fmt(h.stack) + "・" + bbStr(h.stack, handBB);
   $("heroPos").textContent = h.posLabel || "-";
   $("heroAct").textContent = seatStatusText(h);
   $("hsPos").textContent = h.posLabel || "-";
@@ -5169,7 +5199,7 @@ function renderStatus(){
   $("hsAllIn").hidden = !isAllIn(h);
   $("hsStack").innerHTML = stackNotYetHandedOver(h) ? ""
     : isAllIn(h) ? '0<span class="allin-pill">ALL-IN</span>'
-    : fmt(h.stack) + " <small>(" + bbStr(h.stack, bb) + ")</small>";
+    : fmt(h.stack) + " <small>(" + bbStr(h.stack, handBB) + ")</small>";
   $("hsAct").textContent = seatStatusText(h) +
     (h.drawCount !== null && h.inHand && !h.folded && !isWinner(h) && !/チェンジ|パット/.test(h.lastAction || "")
       ? "・" + (h.drawCount === 0 ? "パット" : h.drawCount + "枚チェンジ") : "");
@@ -5445,7 +5475,7 @@ function renderSeats(){
   const box = $("seats"); box.innerHTML = "";
   const betLayer = $("betLayer"); if (betLayer) betLayer.innerHTML = "";
   const betPiles = []; // {p, slot, el} positioned after the seats lay out
-  const [, bb] = curBlinds();
+  const [, bb] = handBlinds(); // seat stack BBs follow the hand in progress
   if (table){
     ensureSeatNos(table);
     // Fixed seats: the hero's seat number anchors the layout
@@ -6160,7 +6190,7 @@ function heroDecision(ctx){
       sleep(rf(1500, 4000)).then(() => resolve(d));
       return;
     }
-    const [, bb] = curBlinds();
+    const [, bb] = handBlinds();
     const h = hero();
     const maxTo = h.betRound + h.stack;
     const minRaiseTo = Math.min(maxTo, ctx.currentBet + ctx.minRaiseInc);
@@ -6205,7 +6235,7 @@ function heroDecision(ctx){
     if (canRaise){
       const rb = document.createElement("div"); rb.className = "raise-box";
       const isBet = ctx.currentBet === 0;
-      const chipUnit = currentChipUnit();
+      const chipUnit = handChipUnit();
       rb.innerHTML = '<div class="raise-top"><label>' + (isBet ? "ベット額" : "レイズ先") + '</label>' +
         '<input type="number" id="raiseNum" inputmode="numeric" step="' + chipUnit + '"><span class="bb num" id="raiseBB"></span>' +
         '<input type="range" id="raiseRange" step="' + chipUnit + '" aria-label="ベット額スライダー"></div>' +
@@ -6418,7 +6448,7 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
         bbSeat.contrib > 0),
       bbShortAllIn: !!(phase === "pre" && raises === 0 && bbSeat &&
         bbSeat.inHand && !bbSeat.folded && bbSeat.stack === 0 &&
-        (bbSeat.blindPosted || 0) < curBlinds()[1]),
+        (bbSeat.blindPosted || 0) < handBlinds()[1]),
       facingAllInOnly: !someoneCanRespond,
       // nobody acts after this player if they call: the call
       // closes the round (BB closing, or only all-ins behind)
@@ -6461,12 +6491,12 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
       const strength = phase === "pre" ? classify(p.cards).score : madeScore(p.cards);
       const obvious = (d.type === "fold" && strength < (phase === "pre" ? 68 : 48)) ||
                       (d.type === "check" && strength < 45) ||
-                      (d.type === "call" && (strength >= (phase === "pre" ? 82 : 80) || toCall <= curBlinds()[1] * 0.6));
+                      (d.type === "call" && (strength >= (phase === "pre" ? 82 : 80) || toCall <= handBlinds()[1] * 0.6));
       const superObvious = d.type === "fold" &&
         strength < (phase === "pre" ? 45 : 30);
       const big = toCall > S.pot * .6 || toCall >= p.stack * .5;
       const bigBet = d.type === "raise" && phase === "post" &&
-                     d.to > Math.max(S.pot * .7, curBlinds()[1] * 6);
+                     d.to > Math.max(S.pot * .7, handBlinds()[1] * 6);
       const allin = toCall >= p.stack || (d.type === "raise" && d.to >= p.betRound + p.stack);
       await sleep(thinkMs(p, d.type, {raises, obvious, superObvious, big, bigBet, allin}));
       if (S.ended) return;
@@ -6485,7 +6515,7 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
       markFrontChips(p);
       return payment.amount;
     };
-    const [, bb] = curBlinds();
+    const [, bb] = handBlinds();
     // an away fold is a real fold even with nothing to call
     // (BB facing only limps): never converted into a check
     if (d.type === "fold" && toCall === 0 && !d.away) d = {type:"check"};
@@ -6676,7 +6706,7 @@ function distributePot(order){
         const ia = order.indexOf(a), ib = order.indexOf(b);
         return (ia === 0 ? 99 : ia) - (ib === 0 ? 99 : ib); // odd chip: SB side first
       });
-    const unit = currentChipUnit();
+    const unit = handChipUnit();
     const share = Math.floor(layer.amt / winners.length / unit) * unit;
     let rest = layer.amt - share * winners.length;
     winners.forEach((w, i) => {
@@ -6770,7 +6800,7 @@ function planAwardMoves(order, recipients, src){
   });
   if (src.center.amount > 0)
     sources.push({kind:"center", from:null, entry:src.center});
-  const unit = currentChipUnit();
+  const unit = handChipUnit();
   sources.forEach(source => {
     const entry = source.entry;
     let remaining = entry.amount;
@@ -9377,6 +9407,10 @@ async function playHeroHand(){
     p.blindPosted = 0; p.blindCollected = 0;
     resetVis(p); });
   const [sb, bb, ante] = curBlinds();
+  // Fix this hand's applied level/blinds now, with the blinds
+  // about to be posted. A level rise during the shuffle, the
+  // betting or the draw only takes effect from the next hand.
+  S.handLevel = S.level; S.handBlinds = [sb, bb, ante];
   S.pot = 0; S.centerPot = 0; S.centerPile = {}; S.chipsInFlight = 0;
   S.inFlightPile = {}; S.changeInFlight = 0; S.changeInFlightPile = {};
   S.nettedInFlight = 0;
@@ -9702,6 +9736,7 @@ async function playHeroHand(){
     renderSeats();
   }
   S.heroButtonWaitHand = false;
+  clearHandBlinds(); // the next hand captures the clock's level
   // No chip tidying and no idle beat between hands: balance /
   // break / dealer-change checks run in mainLoop, then the next
   // hand opens with the dealer's collect / wash / deck-build (4s)
@@ -10174,7 +10209,7 @@ function backgroundHand(table){
     contestants.push(pool.splice(wi, 1)[0]);
   }
   // a short stack gambling for a re-entry is more likely to be in the pot
-  const gambler = seated.find(pl => gambleIntensity(pl) > 0.3 && !contestants.includes(pl));
+  const gambler = seated.find(pl => gambleIntensity(pl, S.level) > 0.3 && !contestants.includes(pl));
   if (gambler && rnd() < 0.6) contestants[contestants.length - 1] = gambler;
   // Hand-for-hand other table: whether an all-in call happened
   // there was decided when the round was dealt (beginH4hRound),
@@ -10205,7 +10240,7 @@ function backgroundHand(table){
       if (p.skill === "beginner") frac = Math.min(1, frac * 1.15); // calls off wider
       c = rnd() < .35 ? p.stack : p.stack * frac;
     }
-    else if (gambleIntensity(p) > 0.3 && rnd() < .3) c = p.stack; // re-entry gamble all-in
+    else if (gambleIntensity(p, S.level) > 0.3 && rnd() < .3) c = p.stack; // re-entry gamble all-in
     // short-stack all-in frequency by band, at every stage:
     // the later levels are exactly when a short stack must
     // double up or bust, so there is no late-level discount
@@ -10219,10 +10254,11 @@ function backgroundHand(table){
     else if (stackBB > 35 && rnd() < (lateLv ? .03 : .07) * aiF) c = p.stack; // deep NL all-in pot (early busts)
     else if (rnd() < (postReg ? .16 : S.level >= S.struct.regClose - 1 ? .08 : .1)
         * (1 + q.aggro * 0.3) * (S.handForHand ? 0.35 : 1))
-      c = Math.min(p.stack, roundToChipUnit(p.stack * (postReg ? rf(.55, 1) : rf(.45, .95)))); // big pot
+      c = Math.min(p.stack, roundToChipUnit(p.stack * (postReg ? rf(.55, 1) : rf(.45, .95)), currentChipUnit())); // big pot
     else c = roundToChipUnit(bb * (avgBB < 18 ? rf(2.0, 5.5)
         : avgBB < 30 ? rf(2.2, 6.5) : avgBB < 55 ? rf(2.4, 7.5) : rf(2.6, 9))
-      * 1.08 * (1 + q.aggro * 0.16 + q.loose * 0.06) * (S.handForHand ? 0.75 : 1));
+      * 1.08 * (1 + q.aggro * 0.16 + q.loose * 0.06) * (S.handForHand ? 0.75 : 1),
+      currentChipUnit());
     if (c >= p.stack) c = p.stack; // all-in exact
     return clamp(c, Math.min(p.stack, bb), p.stack);
   });
@@ -10290,7 +10326,7 @@ function backgroundHand(table){
   if (others.length && rnd() < .9){
     const payer = pick(others);
     let amt = Math.min(payer.stack,
-      Math.max(currentChipUnit(), roundToChipUnit(bb * (postReg ? rf(.8, 2) : rf(.6, 1.5)))));
+      Math.max(currentChipUnit(), roundToChipUnit(bb * (postReg ? rf(.8, 2) : rf(.6, 1.5)), currentChipUnit())));
     // a hand-for-hand hand with no all-in call busts nobody
     // through blind attrition either
     if (h4hPlan && !h4hPlan.allInCall)
@@ -10853,6 +10889,7 @@ function applyDebugJump(kind){
   S.heroJoinWaitUntil = 0; S.balancePending = false;
   S.transits = []; S.imbalanceSince = 0;
   S.heroHandActive = false; S.firstHandPending = false;
+  clearHandBlinds();
   S.prePostedFirstHand = null;
   S.pot = 0; S.centerPot = 0; S.centerPile = {}; S.chipsInFlight = 0;
   S.inFlightPile = {}; S.changeInFlight = 0; S.changeInFlightPile = {};
@@ -11540,7 +11577,7 @@ async function mainLoop(){
     try { await mainLoopInner(); return; }
     catch (e){
       S.lastLoopError = String(e && e.message || e);
-      S.heroHandActive = false;
+      S.heroHandActive = false; clearHandBlinds();
       await sleep(1000);
     }
   }
@@ -11860,7 +11897,7 @@ function startTournament(){
   S.entryTimes = []; S.imbalanceSince = 0; S.consolidated = false;
   S.balanceLog = []; S.balancePending = false;
   S.transits = []; S.balanceTrace = []; S.moveSeq = 0;
-  S.dealerLog = []; S.heroDealerGreetPending = false; S.heroHandActive = false;
+  S.dealerLog = []; S.heroDealerGreetPending = false; S.heroHandActive = false; clearHandBlinds();
   S.heroAway = false; S.heroAwayHand = false; S.heroJoinWaitUntil = 0; updateAwayUI();
   clearPreActions();
   S.handForHand = false; S.h4hRound = 0; S.h4hOtherEndAt = 0; S.h4hBB = 0;
@@ -12100,7 +12137,8 @@ $("seatOutBtn").addEventListener("click", () => {
 if (TEST){
   window.__simState = () => ({
     started:S.started, ended:S.ended, struct:S.struct ? S.struct.key : null,
-    level:S.level, onBreak:S.onBreak, pendingBreak:S.pendingBreak,
+    level:S.level, handLevel:S.handLevel, handBlinds:S.handBlinds,
+    onBreak:S.onBreak, pendingBreak:S.pendingBreak,
     catchUp:!!catchUp, lastAwayMin:S.lastAwayMin, curSpeed,
     debugReveal, debugStop, vnowMs:Math.round(vnow()),
     stopOverlay:$("ckPaused").hidden ? null : $("ckPaused").textContent,
@@ -12110,11 +12148,13 @@ if (TEST){
     levelMin:S.struct ? S.struct.levelMin(S.level) : null,
     breaksAfter:S.struct ? S.struct.breaksAfter : null,
     regClose:S.struct ? S.struct.regClose : null,
-    blinds:curBlinds(), remaining:remaining(), totalEntries:S.totalEntries,
+    blinds:curBlinds(), appliedBlinds:handBlinds(),
+    remaining:remaining(), totalEntries:S.totalEntries,
     chipTotal:totalChips() + S.pot,
     expectedChips:START_STACK * S.totalEntries + S.colorUpAdjustment,
     colorUpAdjustment:S.colorUpAdjustment, lastColorUp:S.lastColorUp,
-    chipUnit:currentChipUnit(), colorUpDenoms:colorUpDenoms(),
+    chipUnit:handChipUnit(), clockChipUnit:currentChipUnit(),
+    colorUpDenoms:colorUpDenoms(),
     heroChips:pileCopy(hero().chips),
     chipBreakdowns:Object.fromEntries(S.players
       .filter(pl => pl.alive || pl.pendingReentry)
@@ -12820,7 +12860,8 @@ if (TEST){
     S.ended = false; S.started = true;
     S.heroAway = false; S.heroAwayHand = false; S.heroButtonWaitHand = false;
     updateAwayUI();
-    S.heroHandActive = false; S.heroJoinWaitUntil = 0; S.pot = 0; S.centerPot = 0; S.centerPile = {};
+    S.heroHandActive = false; clearHandBlinds();
+    S.heroJoinWaitUntil = 0; S.pot = 0; S.centerPot = 0; S.centerPile = {};
     S.chipsInFlight = 0; S.inFlightPile = {}; S.changeInFlight = 0;
     S.changeInFlightPile = {}; S.nettedInFlight = 0;
     S.potLayers = null; S.potLayerPiles = null; S.potLayerLabels = null;
@@ -15539,6 +15580,42 @@ if (TEST){
         normalizeRaiseAmount(800 * m, 1600, 2000))};
     S.pot = savedPot;
     return out;
+  };
+  /* Level-crossing regression sample: the hand starts at Lv8
+     (600-1,200-1,800, 100 chip unit), then the clock reaches
+     Lv9 (1,000-1,500-2,500, 500 unit) mid-hand. Hero presets /
+     default / step and the CPU open must stay on Lv8 amounts;
+     the next hand, captured at Lv9, switches to Lv9 amounts. */
+  window.__levelCrossingSample = () => {
+    if (!S.started) startTournament();
+    if (S.tickTimer) clearInterval(S.tickTimer);
+    S.suppressMainLoop = true;
+    S.struct = STRUCTS.A;
+    S.handForHand = false; S.onBreak = false; S.pendingBreak = false;
+    S.players.forEach((pl, i) => { pl.alive = i < 20; pl.stack = 36000; });
+    const cpu = {cards:[{r:2,s:0},{r:3,s:1},{r:4,s:2},{r:5,s:3},{r:7,s:1}],
+      skill:"strong", female:false, isHero:false, reentries:3,
+      stack:36000, betRound:0,
+      pers:{loose:0, aggro:0, station:0, bluff:.3, sizeBias:0, slow:1, gamble:.5}};
+    const stage = (clockLevel, appliedLevel) => {
+      S.level = clockLevel;
+      S.handLevel = appliedLevel;
+      S.handBlinds = blindsAt(appliedLevel).slice();
+      const bb = S.handBlinds[1];
+      S.pot = bb * 2.5;
+      const heroDefault = heroRaiseDefault(
+        {phase:"pre", currentBet:bb, toCall:bb, raises:0}, bb * 2, 36000);
+      const cpuOpen = aiPreDraw(cpu, {phase:"pre", toCall:bb, currentBet:bb,
+        minRaiseInc:bb, raises:0, posCat:"BTN", posLabel:"BTN",
+        raiserLate:false, activeCount:6, oppDrawCounts:[]});
+      const heroUI = window.__showHeroRaise("pre", bb, bb, S.pot, 0, bb);
+      return {clockLevel, appliedLevel, clockBlinds:curBlinds().slice(),
+        appliedBlinds:handBlinds().slice(), chipUnit:handChipUnit(),
+        clockChipUnit:currentChipUnit(), heroDefault, cpuOpen, heroUI};
+    };
+    const crossing = stage(9, 8);
+    const nextHand = stage(9, 9);
+    return {crossing, nextHand};
   };
   window.__thinkSample = (kind, skill, opts, n) => {
     const fake = {skill, pers:{slow: skill === "beginner" ? 1.28 : skill === "strong" ? 0.92 : 1.05}};
