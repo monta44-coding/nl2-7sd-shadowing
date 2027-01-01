@@ -1066,7 +1066,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2027-01-02-shuffle-sound-pitch</p>
+    <p class="build-tag">build 2027-01-02-riffle-grains-wash</p>
 
   </section>
 
@@ -1384,21 +1384,55 @@ function sndSwish(t, dur, vol, f0, f1){ // a card sliding through air
   sndNoise(t, dur, "bandpass", f0, f1, 0.75, vol,
     Math.min(0.025, dur * 0.25));
 }
-function sndRiffle(t){ // the riffle: cards rubbing past each other,
-  // シャララ、シャララ -- two soft swells of sustained friction,
-  // low-passed and slow-attacking so no card-edge tick pokes out
-  sndNoise(t, 0.36, "bandpass", 650, 1500, 0.55, 0.052, 0.1);
-  sndNoise(t + 0.29, 0.38, "bandpass", 1500, 680, 0.55, 0.05, 0.09);
-  sndNoise(t, 0.7, "lowpass", 1150, 720, 0.6, 0.032, 0.12);
-  sndNoise(t + 0.05, 0.58, "bandpass", 2900, 2100, 0.45, 0.009, 0.16);
+/* one card's worth of friction: a short, thin, high band of noise
+   with a soft attack, so it reads as paper rubbing paper -- never
+   a tick or a clack. Grains like these, laid down densely, are
+   what a riffle and a wash actually sound like. */
+function sndCardGrain(t, dur, freq, vol){
+  sndNoise(t, dur, "bandpass", freq, freq * srnd(0.78, 0.92),
+    srnd(1.1, 1.9), vol, dur * srnd(0.35, 0.5));
 }
-function sndWash(t, scale){ // cards washed face-down across the felt
-  sndNoise(t, 1.7 * scale, "bandpass", 520, 980, 1.1, 0.038, 0.25 * scale);
-  sndNoise(t + 0.55 * scale, 1.5 * scale, "bandpass", 980, 560, 1.1,
-    0.032, 0.25 * scale);
-  for (let i = 0; i < 5; i++)
-    sndNoise(t + srnd(0.15, 1.8) * scale, 0.025, "bandpass",
-      srnd(1800, 2800), null, 2, 0.016, 0.003);
+function sndRiffle(t){ // the riffle: シャララララ -- the two packets
+  // interleaving card by card. Nothing but fine high friction
+  // grains, densely overlapped, over a whisper-thin bed of the
+  // same band; no low swell, so it never turns into air being
+  // fanned. Grains alternate between the two packets' slightly
+  // different pitches and bunch up mid-riffle, thinning out as
+  // the last cards fall.
+  const span = 0.56;
+  sndNoise(t, span, "bandpass", 4300, 3600, 0.5, 0.0055, 0.09);
+  const n = 30;
+  for (let i = 0; i < n; i++){
+    const p = i / (n - 1);
+    // ease the release: slow first cards, a rush in the middle,
+    // the last few cards dropping one by one
+    const at = t + span * (p + 0.051 * Math.sin(p * Math.PI * 2)) * 0.96
+      + srnd(0, 0.006);
+    const swell = Math.sin(Math.PI * Math.min(1, 0.12 + p * 0.95));
+    const left = i % 2 === 0;
+    sndCardGrain(at, srnd(0.03, 0.052),
+      left ? srnd(3300, 4800) : srnd(2600, 3900),
+      (0.007 + 0.011 * swell) * srnd(0.7, 1.15));
+  }
+}
+function sndWash(t, scale){ // cards washed face-down across the felt:
+  // the 焼きそば scrub -- broad back-and-forth strokes of felt
+  // friction with the fine patter of card edges riding on top,
+  // the grainier texture of the first version rather than a
+  // smooth swell
+  const strokes = Math.max(3, Math.round(7 * scale));
+  for (let i = 0; i < strokes; i++){
+    const at = t + (i * 0.27 + srnd(0, 0.03)) * scale;
+    const up = i % 2 === 0;
+    sndNoise(at, 0.3 * scale, "bandpass",
+      up ? 820 : 1650, up ? 1650 : 820, 1.0,
+      0.03 * srnd(0.8, 1.1), 0.09 * scale);
+  }
+  sndNoise(t, 1.95 * scale, "lowpass", 680, 520, 0.6, 0.011, 0.25 * scale);
+  const grains = Math.round(42 * scale);
+  for (let i = 0; i < grains; i++)
+    sndCardGrain(t + srnd(0.02, 1.9) * scale, srnd(0.02, 0.042),
+      srnd(1800, 3400), srnd(0.006, 0.015));
 }
 function sndChime(t, freq, peak, dur){
   sndTone(t, freq, dur, peak);
