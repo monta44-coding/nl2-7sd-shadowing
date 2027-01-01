@@ -308,7 +308,8 @@ try{
   /* in-game theme switch: a small pill mirroring the DBG pill in
      the opposite corner, clear of every fixed seat slot; the menu
      drops below it only while open */
-  #themeWrap{position:absolute;right:8px;top:8px;z-index:30}
+  #themeWrap{position:absolute;right:8px;top:8px;z-index:30;
+    display:flex;flex-direction:column;align-items:flex-end;gap:5px}
   #themeBtn{min-height:0;height:21px;padding:0 8px;border-radius:999px;
     border:1px solid rgba(224,192,106,.32);background:var(--veilsoft);
     color:var(--deepgold);opacity:.85;font-size:8.5px;font-weight:800;
@@ -317,7 +318,7 @@ try{
     box-shadow:inset 0 0 0 1.2px rgba(224,192,106,.8)}
   #themeBtn[aria-expanded="true"]{background:var(--veilstrong);opacity:1;
     border-color:rgba(224,192,106,.6)}
-  #themeMenu{position:absolute;right:0;top:27px;width:156px;
+  #themeMenu{position:absolute;right:0;top:53px;width:156px;
     background:var(--veilmenu);border:1px solid rgba(201,164,74,.55);
     border-radius:12px;padding:5px;box-shadow:0 10px 26px rgba(0,0,0,.5)}
   #themeMenu[hidden]{display:none}
@@ -328,6 +329,28 @@ try{
   .theme-item .theme-swatch{width:34px;height:20px;margin:0;flex:none;gap:1px}
   .theme-item .theme-swatch i{width:5.5px;height:4.5px}
   .theme-item .state{margin-left:auto;font-size:11px;color:var(--deepgold);font-weight:800}
+  /* sound on/off: a normal setting like the colour theme. On the
+     start screen a labelled segmented switch; during play a small
+     pill stacked under the 「色」pill in the same corner, clear of
+     every fixed seat slot. The choice is kept on this device. */
+  .sound-select{display:flex;align-items:center;gap:10px;margin:10px 0 2px;
+    background:var(--panel);border:1.5px solid var(--line);border-radius:12px;
+    padding:8px 10px 8px 12px;box-shadow:var(--shadow)}
+  .sound-select .fs-label{flex:1;min-width:0;font-size:12px;font-weight:700;
+    color:var(--muted);letter-spacing:.08em;line-height:1.45}
+  .sound-select .fs-label small{display:block;font-weight:600;letter-spacing:0}
+  .sound-toggle{display:flex;flex:none;gap:3px;background:var(--panel2);
+    border:1px solid var(--line);border-radius:999px;padding:3px}
+  .sound-toggle button{min-height:0;border:none;background:none;color:var(--muted);
+    border-radius:999px;padding:7px 15px;font-size:13px;font-weight:800;line-height:1}
+  .sound-toggle button[aria-pressed="true"]{background:var(--accent);color:var(--accentink)}
+  #soundBtn{min-height:0;height:21px;padding:0 8px;border-radius:999px;
+    border:1px solid rgba(224,192,106,.32);background:var(--veilsoft);
+    color:var(--deepgold);opacity:.85;font-size:8.5px;font-weight:800;
+    letter-spacing:.08em;line-height:1;display:flex;align-items:center;gap:4px}
+  #soundBtn .snd-state{font-size:7.5px;letter-spacing:.12em}
+  #soundBtn[aria-pressed="false"]{opacity:.5;color:var(--deepmuted)}
+  @media (max-width:620px){.sound-select{margin-top:8px}}
 
   /* ---------- tournament clock bar (always on top) ---------- */
   #statusBar{position:sticky;top:0;z-index:30;background:linear-gradient(180deg,var(--deep1),var(--deep2));
@@ -1057,8 +1080,16 @@ try{
       <label class="theme-card"><input type="radio" name="theme" value="black"><span class="theme-swatch" style="--sw:#3a3a44" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span class="th-name">ブラック</span></label>
     </div>
 
+    <div class="sound-select">
+      <div class="fs-label">効果音<small>チップ・カード・シャッフル等の卓上の音・選択はこの端末に保持</small></div>
+      <div class="sound-toggle" role="group" aria-label="効果音オンオフ">
+        <button type="button" id="soundOnBtn" aria-pressed="true">オン</button>
+        <button type="button" id="soundOffBtn" aria-pressed="false">オフ</button>
+      </div>
+    </div>
+
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2026-12-31-pre-pat-auto-burn</p>
+    <p class="build-tag">build 2027-01-02-table-sounds</p>
 
   </section>
 
@@ -1130,6 +1161,8 @@ try{
       <div id="themeWrap">
         <button id="themeBtn" type="button" aria-haspopup="true" aria-expanded="false"
           aria-label="カラーテーマ切り替え" title="カラーテーマ"><span class="th-dot" aria-hidden="true"></span>色</button>
+        <button id="soundBtn" type="button" aria-pressed="true"
+          aria-label="効果音オンオフ" title="効果音">音<span class="snd-state" id="soundState">ON</span></button>
         <div id="themeMenu" hidden role="menu" aria-label="カラーテーマ">
           <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="green"><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>グリーン</span><span class="state"></span></button>
           <button type="button" class="theme-item" role="menuitemradio" aria-checked="true" data-theme="blue"><span class="theme-swatch" style="--sw:#06469b" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブルー</span><span class="state">✓</span></button>
@@ -1242,6 +1275,327 @@ window.__theme = () => {
       .filter(b => b.getAttribute("aria-checked") === "true")
       .map(b => b.dataset.theme)};
 };
+
+/* ---------- table sounds (WebAudio synthesis, no audio files) ----------
+   The felt's own noises, kept quiet and live-like rather than
+   game-like: chips clacking as they are pushed out, cards pitched
+   with a soft swish, the riffle / wash / cut of the dealer's
+   shuffle, a fold tossed to the muck, the scrape of the pot being
+   gathered and pushed to the winner, the knuckle knock of a check,
+   a discreet two-note cue when the hero's turn arrives, and a
+   short soft chime at the floor's milestones (level up, break,
+   hand-for-hand, final table). Everything is synthesised from
+   filtered noise and decaying sine partials, so the single HTML
+   file stays self-contained. A normal setting like the colour
+   theme: chosen on the start screen or from the 「音」pill under
+   the 「色」pill during play, kept on this device; on by default
+   until a choice is stored. The AudioContext is only created /
+   resumed inside a tap (iOS), and nothing sounds while the DBG
+   complete stop is in force, during an away catch-up replay or a
+   pending DBG jump, or while the page is hidden. Sounds are
+   thinned per kind and capped in voices so a busy table never
+   stacks into noise, and their randomness is Math.random only --
+   the seeded game RNG is never touched, so hand sequences and
+   test reproducibility are exactly as before. */
+let soundOn = true;
+try { soundOn = localStorage.getItem("nl27sd-sound") !== "off"; } catch (e) {}
+let sndCtx = null, sndMaster = null, sndNoiseBuf = null;
+const sndLastAt = {}, sndCounts = {}, sndVoiceEnds = [];
+const SND_THROTTLE = {card:55, chips:80, fold:120, check:150, pat:150,
+  discard:120, collect:260, pot:300, shuffle:320, wash:600, gather:500,
+  deckBuild:400, cut:220, boxCut:400, burn:200, muck:160, flip:300,
+  turn:900, milestone:900, clock:800, tick:420, reshuffle:600};
+function applySound(on, save){
+  soundOn = !!on;
+  const onBtn = $("soundOnBtn"), offBtn = $("soundOffBtn");
+  if (onBtn) onBtn.setAttribute("aria-pressed", soundOn ? "true" : "false");
+  if (offBtn) offBtn.setAttribute("aria-pressed", soundOn ? "false" : "true");
+  const pill = $("soundBtn");
+  if (pill) pill.setAttribute("aria-pressed", soundOn ? "true" : "false");
+  const st = $("soundState");
+  if (st) st.textContent = soundOn ? "ON" : "OFF";
+  if (save){
+    try { localStorage.setItem("nl27sd-sound", soundOn ? "on" : "off"); }
+    catch (e) {}
+  }
+  return soundOn;
+}
+function ensureAudio(){
+  if (!soundOn) return null;
+  if (!sndCtx){
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try { sndCtx = new AC(); } catch (e) { return null; }
+    // a gentle master: slight top-end softening and a compressor,
+    // so chip clacks land like clay on felt, never harsh or loud
+    const soft = sndCtx.createBiquadFilter();
+    soft.type = "lowpass"; soft.frequency.value = 12000;
+    const comp = sndCtx.createDynamicsCompressor();
+    comp.threshold.value = -20; comp.knee.value = 18; comp.ratio.value = 8;
+    comp.attack.value = 0.003; comp.release.value = 0.18;
+    sndMaster = sndCtx.createGain(); sndMaster.gain.value = 0.9;
+    sndMaster.connect(soft); soft.connect(comp);
+    comp.connect(sndCtx.destination);
+    sndNoiseBuf = sndCtx.createBuffer(1, sndCtx.sampleRate, sndCtx.sampleRate);
+    const data = sndNoiseBuf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; }
+    catch (e) {}
+  }
+  if (sndCtx.state !== "running" && sndCtx.resume)
+    sndCtx.resume().catch(() => {});
+  return sndCtx;
+}
+function unlockAudio(){ if (soundOn) ensureAudio(); }
+function sndSetStopped(on){
+  // the DBG complete stop silences even a sound already ringing;
+  // resuming restores the master level (new sounds are refused
+  // by sfx itself for the whole stop)
+  if (!sndCtx || !sndMaster) return;
+  try {
+    sndMaster.gain.cancelScheduledValues(sndCtx.currentTime);
+    sndMaster.gain.setTargetAtTime(on ? 0 : 0.9, sndCtx.currentTime, 0.03);
+  } catch (e) {}
+}
+document.addEventListener("pointerdown", unlockAudio, {passive:true});
+document.addEventListener("keydown", unlockAudio);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) unlockAudio();
+});
+function setSound(on, preview){
+  applySound(on, true);
+  if (on){
+    const ctx = ensureAudio();
+    if (preview && ctx){
+      // a short chip clack confirms the switch (never during the
+      // complete stop: sfx itself refuses then)
+      if (ctx.state === "running") sfx("chips", {force:true});
+      else if (ctx.resume)
+        ctx.resume().then(() => sfx("chips", {force:true})).catch(() => {});
+    }
+  }
+}
+applySound(soundOn, false);
+$("soundOnBtn").addEventListener("click", () => setSound(true, true));
+$("soundOffBtn").addEventListener("click", () => setSound(false, false));
+$("soundBtn").addEventListener("click", ev => {
+  ev.stopPropagation();
+  setSound(!soundOn, !soundOn);
+});
+window.__setSound = on => setSound(!!on, false);
+window.__sound = () => {
+  let stored = null;
+  try { stored = localStorage.getItem("nl27sd-sound"); } catch (e) {}
+  return {on:soundOn, stored, ctx:sndCtx ? sndCtx.state : null,
+    counts:Object.assign({}, sndCounts)};
+};
+const srnd = (a, b) => a + Math.random() * (b - a);
+function sndEnv(t, peak, attack, dur){
+  const g = sndCtx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), t + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  g.connect(sndMaster);
+  sndVoiceEnds.push(t + dur);
+  return g;
+}
+function sndNoise(t, dur, type, f0, f1, q, peak, attack){
+  const src = sndCtx.createBufferSource();
+  src.buffer = sndNoiseBuf; src.loop = true;
+  const f = sndCtx.createBiquadFilter();
+  f.type = type; f.Q.value = q;
+  f.frequency.setValueAtTime(Math.max(40, f0), t);
+  if (f1 && f1 !== f0)
+    f.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t + dur);
+  src.connect(f);
+  f.connect(sndEnv(t, peak, attack || 0.004, dur));
+  src.start(t, Math.random() * 0.8);
+  src.stop(t + dur + 0.05);
+}
+function sndTone(t, freq, dur, peak, glideTo){
+  const o = sndCtx.createOscillator();
+  o.type = "sine";
+  o.frequency.setValueAtTime(freq, t);
+  if (glideTo)
+    o.frequency.exponentialRampToValueAtTime(glideTo, t + dur);
+  o.connect(sndEnv(t, peak, 0.004, dur));
+  o.start(t); o.stop(t + dur + 0.05);
+}
+/* one clay chip meeting another / the felt: a short band-passed
+   clack around 2.4-3.6kHz with a low body partial and a faint
+   top tick, pitch wandering so no two clacks are identical */
+function sndChipClick(t, vol){
+  const base = srnd(2400, 3600);
+  sndNoise(t, 0.045, "bandpass", base, base * 0.82, 5, vol, 0.002);
+  sndTone(t, base * 0.58, 0.055, vol * 0.32, base * 0.5);
+  sndNoise(t, 0.016, "highpass", 6500, null, 0.7, vol * 0.45, 0.001);
+}
+function sndThud(t, vol){ // chips / a hand settling on the felt
+  sndNoise(t, 0.09, "lowpass", 420, 240, 0.8, vol, 0.004);
+  sndTone(t, 128, 0.09, vol * 0.7, 88);
+}
+function sndTap(t, vol){ // knuckle knock / deck squared on the felt
+  sndNoise(t, 0.07, "lowpass", 760, 420, 0.9, vol, 0.003);
+  sndTone(t, 158, 0.085, vol * 0.75, 96);
+}
+function sndSwish(t, dur, vol, f0, f1){ // a card sliding through air
+  sndNoise(t, dur, "bandpass", f0, f1, 0.75, vol,
+    Math.min(0.025, dur * 0.25));
+}
+function sndRiffle(t){ // the riffle: many tiny card-edge ticks
+  let tt = t;
+  for (let i = 0; i < 16; i++){
+    sndNoise(tt, 0.02, "bandpass", srnd(2600, 3800), null, 2.5, 0.03, 0.002);
+    tt += srnd(0.02, 0.036);
+  }
+  sndNoise(t, 0.55, "bandpass", 1000, 700, 0.8, 0.018, 0.06);
+}
+function sndWash(t, scale){ // cards washed face-down across the felt
+  sndNoise(t, 1.7 * scale, "bandpass", 520, 980, 1.1, 0.038, 0.25 * scale);
+  sndNoise(t + 0.55 * scale, 1.5 * scale, "bandpass", 980, 560, 1.1,
+    0.032, 0.25 * scale);
+  for (let i = 0; i < 5; i++)
+    sndNoise(t + srnd(0.15, 1.8) * scale, 0.025, "bandpass",
+      srnd(1800, 2800), null, 2, 0.016, 0.003);
+}
+function sndChime(t, freq, peak, dur){
+  sndTone(t, freq, dur, peak);
+  sndTone(t, freq * 2, dur * 0.6, peak * 0.22);
+}
+function sfx(kind, opts){
+  const o = opts || {};
+  if (!soundOn) return false;
+  try {
+    // complete stop: nothing sounds; a catch-up replay, a pending
+    // DBG jump and a hidden page are silent too
+    if (debugStop || catchUp || document.hidden) return false;
+    if (S && S.debugJumpPending) return false;
+  } catch (e) { return false; }
+  const nowMs = performance.now();
+  const gap = SND_THROTTLE[kind] || 0;
+  if (!o.force && gap && nowMs - (sndLastAt[kind] || 0) < gap) return false;
+  if (!sndCtx) return false; // created only inside a tap (unlockAudio)
+  if (sndCtx.state !== "running"){
+    if (sndCtx.resume) sndCtx.resume().catch(() => {});
+    return false;
+  }
+  const t = sndCtx.currentTime + 0.001;
+  if (sndVoiceEnds.length > 40) // prune finished voices before the cap
+    sndVoiceEnds.splice(0, sndVoiceEnds.length,
+      ...sndVoiceEnds.filter(end => end > t));
+  if (sndVoiceEnds.length > 48 &&
+      ["card", "chips", "muck", "discard"].includes(kind)) return false;
+  sndLastAt[kind] = nowMs;
+  sndCounts[kind] = (sndCounts[kind] || 0) + 1;
+  switch (kind){
+    case "chips": { // a bet / call / raise / blind pushed out
+      const n = o.big ? 7 : o.small ? 2 : 3;
+      sndThud(t, o.big ? 0.055 : 0.035);
+      let tt = t;
+      for (let i = 0; i < n; i++){
+        sndChipClick(tt, (o.big ? 0.13 : o.small ? 0.085 : 0.11) *
+          srnd(0.75, 1.1));
+        tt += srnd(0.024, o.big ? 0.052 : 0.045);
+      }
+      break;
+    }
+    case "collect": // front bets scraped into the centre
+      sndNoise(t, 0.38, "bandpass", 1100, 650, 1.2, 0.055, 0.05);
+      sndChipClick(t + 0.18, 0.08);
+      sndChipClick(t + 0.27, 0.09);
+      sndChipClick(t + 0.35, 0.075);
+      sndThud(t + 0.36, 0.045);
+      break;
+    case "pot": // the pot pushed across to the winner(s)
+      sndNoise(t, 0.52, "bandpass", 900, 550, 1.2, 0.06, 0.06);
+      for (let i = 0; i < 6; i++)
+        sndChipClick(t + 0.15 + i * srnd(0.055, 0.085),
+          0.11 * srnd(0.75, 1.1));
+      sndThud(t + 0.55, 0.055);
+      break;
+    case "card": // one card pitched / delivered
+      sndSwish(t, 0.1, o.hero ? 0.06 : 0.045, 2600, 1300);
+      sndNoise(t + 0.07, 0.04, "lowpass", 900, 600, 0.8, 0.018, 0.003);
+      break;
+    case "fold": // cards tossed forward to the muck
+      sndSwish(t, 0.18, 0.075, 2000, 800);
+      sndNoise(t + 0.14, 0.06, "lowpass", 700, 450, 0.9, 0.05, 0.004);
+      break;
+    case "muck": // the dealer gathering dead cards, softer
+      sndSwish(t, 0.14, 0.035, 1500, 800);
+      break;
+    case "burn": // the burn card slipped under the pot
+      sndSwish(t, 0.12, 0.04, 1800, 900);
+      break;
+    case "discard": // discards pushed forward at the declaration
+      sndSwish(t, 0.12, 0.045, 1700, 900);
+      break;
+    case "flip": // hands turned up at showdown
+      sndSwish(t, 0.09, 0.06, 3000, 1600);
+      sndNoise(t + 0.07, 0.045, "lowpass", 950, 600, 0.8, 0.03, 0.003);
+      break;
+    case "check": // the knuckle knock, twice
+      sndTap(t, 0.12);
+      sndTap(t + 0.13, 0.1);
+      break;
+    case "pat": // a single soft tap
+      sndTap(t, 0.06);
+      break;
+    case "shuffle":
+      sndRiffle(t);
+      break;
+    case "wash":
+      sndWash(t, 1);
+      break;
+    case "reshuffle":
+      sndWash(t, 0.55);
+      sndRiffle(t + 0.5);
+      break;
+    case "gather": // the dealer collecting the cards between hands
+      sndNoise(t, 0.75, "bandpass", 850, 520, 1.1, 0.04, 0.08);
+      sndTap(t + 0.5, 0.05);
+      sndTap(t + 0.68, 0.045);
+      break;
+    case "deckBuild": // squared back into a deck
+      sndSwish(t, 0.25, 0.04, 1400, 800);
+      sndTap(t + 0.28, 0.07);
+      sndTap(t + 0.62, 0.06);
+      break;
+    case "cut":
+      sndSwish(t, 0.16, 0.04, 1500, 900);
+      sndTap(t + 0.17, 0.06);
+      break;
+    case "boxCut":
+      sndSwish(t, 0.16, 0.04, 1500, 900);
+      sndTap(t + 0.17, 0.06);
+      sndSwish(t + 0.45, 0.16, 0.038, 1400, 850);
+      sndTap(t + 0.62, 0.065);
+      break;
+    case "turn": // the hero's turn: two soft notes, nothing more
+      sndChime(t, 880, 0.04, 0.3);
+      sndChime(t + 0.15, 1174.66, 0.035, 0.36);
+      break;
+    case "milestone": { // a floor announcement moment
+      const notes = o.variant === "break" ? [880, 659.25]
+        : o.variant === "resume" || o.variant === "ft"
+          ? [659.25, 880, 1174.66]
+          : [659.25, 987.77]; // level up / start
+      notes.forEach((f, i) => sndChime(t + i * 0.17, f, 0.035, 0.6));
+      break;
+    }
+    case "clock": // the clock has been called on the hero
+      sndChime(t, 987.77, 0.04, 0.35);
+      sndChime(t + 0.18, 987.77, 0.04, 0.4);
+      break;
+    case "tick": // final five seconds of the hero clock
+      sndTone(t, 1567.98, 0.07, 0.02);
+      sndNoise(t, 0.012, "highpass", 6000, null, 0.7, 0.02, 0.001);
+      break;
+    default:
+      return false;
+  }
+  return true;
+}
 
 /* seeded RNG (test reproducibility) */
 let _seed = TEST && params.get("seed") ? (parseInt(params.get("seed"), 10) >>> 0) : (Date.now() >>> 0);
@@ -1381,6 +1735,7 @@ function setDebugStop(on){
       debugStopPausedAnims.forEach(a => { try { a.pause(); } catch (e) {} });
     } catch (e) { debugStopPausedAnims = []; }
     document.body.classList.add("debug-stopped");
+    sndSetStopped(true);
     dbgEvent("DBG完全STOP：全進行を停止");
   } else {
     debugStop = false;
@@ -1397,6 +1752,7 @@ function setDebugStop(on){
       try { if (a.playState === "paused") a.play(); } catch (e) {} });
     debugStopPausedAnims = [];
     document.body.classList.remove("debug-stopped");
+    sndSetStopped(false);
     dbgEvent("DBG完全STOP解除：停止時間分は進めず再開");
   }
   updateDebugMenu();
@@ -2960,8 +3316,10 @@ function flyGraphic(html, from, to, durMs, fadeOut){
     start();
   });
 }
-const flyChips = (from, to, pileOrAmount, dur) =>
-  flyGraphic(chipStackHTML(pileOrAmount, true), from, to, dur || 620, false);
+const flyChips = (from, to, pileOrAmount, dur, soundKind) => {
+  sfx(soundKind || "chips", {small:!soundKind});
+  return flyGraphic(chipStackHTML(pileOrAmount, true), from, to, dur || 620, false);
+};
 /* ---------- dealer change & exchange, the live way ----------
    Progression first: a bet, call or raise (post-draw first bet
    included) that cannot be made exactly is made with a big chip
@@ -3402,9 +3760,11 @@ async function resolveDeferredChangeExact(order, p, payment, opts){
 }
 const resolveBlindChangeExact = (order, p, opts) =>
   resolveDeferredChangeExact(order, p, p.blindPayment, opts);
-const flyCards = (from, to, n, dur) =>
-  flyGraphic('<span class="fx-cards">' + '<span class="back"></span>'.repeat(clamp(n, 1, 5)) + "</span>",
+const flyCards = (from, to, n, dur, soundKind) => {
+  if (soundKind !== "none") sfx(soundKind || "card");
+  return flyGraphic('<span class="fx-cards">' + '<span class="back"></span>'.repeat(clamp(n, 1, 5)) + "</span>",
     from, to, dur || 520, true);
+};
 /* Dealer gathers every chip stack sitting in front of a seat.
    Called when a betting round has closed and play continues
    (pre-draw action complete, before the draw), or to count and
@@ -3538,7 +3898,7 @@ async function collectFrontChips(order, reason){
   // same breakdown drawn in front of the seat (an overpaying big
   // chip is settled out of the centre right after, below)
   await Promise.all(moves.map(m => flyChips(m.from, dest,
-    exactDisplayPile(m.pile, m.amount), 640)));
+    exactDisplayPile(m.pile, m.amount), 640, "collect")));
   S.chipsInFlight -= total;
   pileSubInto(S.inFlightPile, pileMerge(moves.map(m => m.pile)));
   S.collectedChangeInFlight = 0;
@@ -6237,6 +6597,7 @@ function beginHeroClock(onExpire){
       if (now < c.callAt) return; // grace period: nothing happens
       c.caller = heroClockCallerName();
       c.deadline = now + HERO_CLOCK_COUNT_MS;
+      sfx("clock");
       log(c.caller + "がクロックを要求し、フロアが認めました。" +
         "25秒＋5秒カウントダウンです。", "hl");
     }
@@ -6247,6 +6608,11 @@ function beginHeroClock(onExpire){
       return;
     }
     renderHeroClock();
+    const leftSec = Math.ceil((c.deadline - now) / 1000);
+    if (leftSec <= 5 && leftSec >= 1 && c.lastTickSec !== leftSec){
+      c.lastTickSec = leftSec;
+      sfx("tick");
+    }
   }, 50);
 }
 
@@ -6304,6 +6670,7 @@ function heroDecision(ctx){
       sleep(rf(1500, 4000)).then(() => resolve(d));
       return;
     }
+    sfx("turn");
     const [, bb] = handBlinds();
     const h = hero();
     const maxTo = h.betRound + h.stack;
@@ -6467,6 +6834,7 @@ function heroDrawDecision(){
       sleep(rf(2000, 5000)).then(() => resolve(aiDraw(fake, {oppDrawCounts:opp})));
       return;
     }
+    sfx("turn");
     // pre-selected discards carry into the declaration turn;
     // confirming with the button is still the declaration itself
     // (a pat reservation never reaches here: it auto-pats above)
@@ -6729,6 +7097,9 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
         order.forEach(q => q.wasAggressor = q === p);
       }
     }
+    if (d.type === "fold") sfx("fold");
+    else if (d.type === "check") sfx("check");
+    else sfx("chips", {big:p.stack === 0});
     acted.add(p.id);
     if (p.isHero) S.heroActedThisRound = true;
     S.actingId = -1;
@@ -6787,7 +7158,7 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
       renderSeats(); if (p.isHero) renderHeroCards(false);
       const muckCards = p.cards.slice(), muckCount = p.visForward;
       pendingMucks.push((async () => {
-        await flyCards(towardCenter(seatPoint(p), 0.3), muckPoint(), muckCount, 460);
+        await flyCards(towardCenter(seatPoint(p), 0.3), muckPoint(), muckCount, 460, "muck");
         p.visForward = 0;
         if (S.cardState && muckCards.length) S.cardState.muck.push(...muckCards);
         if (p.cards === muckCards || p.cards.length) p.cards = [];
@@ -7047,7 +7418,7 @@ async function executeAwardMoves(order, moves, src, creditById,
   renderSeats();
   chipTracePush("award-in-flight", {layer:layerLabel || null, amount:total});
   await Promise.all(moves.map(m =>
-    flyChips(m.fromPoint, m.toPoint, m.pile, 920)));
+    flyChips(m.fromPoint, m.toPoint, m.pile, 920, "pot")));
   moves.forEach(m => pileAddInto(m.to.chips, m.pile));
   let creditTotal = 0;
   creditById.forEach((amt, id) => {
@@ -8917,7 +9288,7 @@ async function runDrawPhase(order){
         clearPreActions();
         renderSeats(); renderHeroCards(false);
         await sleep(rf(320, 480)); if (S.ended) return null;
-        await flyCards(towardCenter(seatPoint(p), 0.3), muckPoint(), p.visForward, 460);
+        await flyCards(towardCenter(seatPoint(p), 0.3), muckPoint(), p.visForward, 460, "fold");
         p.visForward = 0;
         if (S.cardState && p.cards.length) S.cardState.muck.push(...p.cards);
         p.cards = []; S.heroSlots = [null, null, null, null, null];
@@ -8957,6 +9328,7 @@ async function runDrawPhase(order){
         ? "他のプレイヤーの交換枚数宣言を待っています…"
         : "バーンと交換カード配布を待っています…");
     }
+    sfx(discards.length ? "discard" : "pat");
     log(p.name + " " + p.lastAction);
     setPhase((p.isHero ? "あなた" : p.name) + " " + p.lastAction);
     renderSeats(); if (p.isHero) renderHeroCards(false);
@@ -9007,6 +9379,7 @@ async function runDrawPhase(order){
   if (plan.reshuffle !== "none"){
     S.dealerCardMode = "reshuffle";
     setPhase("スタブ不足のためリシャッフルします");
+    sfx("reshuffle");
     setWaitMsg("", plan.reshuffle === "burns"
       ? "残りのスタブとバーンカードを裏向きで混ぜています…"
       : "残りのスタブ・バーン・マックを裏向きでシャッフルしています…");
@@ -9024,7 +9397,7 @@ async function runDrawPhase(order){
   if (plan.burn){
     setPhase("ディーラーがバーンカードを挿しています…");
     renderSeats();
-    await flyCards(deckPoint(), pctPoint(50, 45), 1, 420);
+    await flyCards(deckPoint(), pctPoint(50, 45), 1, 420, "burn");
     if (S.ended) return null;
     applyDrawBurn(S.cardState);
     S.stats.drawBurns++;
@@ -9076,6 +9449,7 @@ async function runDrawPhase(order){
         (stubNow + muckNow >= remainingNeed || stubNow < count)){
       S.dealerCardMode = "reshuffle";
       setPhase("スタブ不足のためリシャッフルします");
+      sfx("reshuffle");
       setWaitMsg("", "回収済みの捨て札を裏向きでシャッフルしています…");
       renderSeats();
       drawTracePush("collected-reshuffle-start", {playerId:p.id, remainingNeed});
@@ -9182,6 +9556,8 @@ async function dealerDeckPrep(opts){
       t:Math.round(vnow()), ms:step.ms, context});
     setPhase(prefix + step.phase);
     setWaitMsg("", prefix + step.phase);
+    sfx(step.key === "collect" ? "gather"
+      : step.key === "wash" ? "wash" : "deckBuild");
     renderSeats();
     await sleep(step.ms);
     if (S.ended){ S.prepActive = false; S.prepStep = ""; S.prepStepLabel = ""; return false; }
@@ -9237,6 +9613,8 @@ async function dealerShuffle(opts){
       setPhase("ディーラーがシャッフルしています…（" + step.label + "）");
       setWaitMsg("", "ディーラーがシャッフルしています…（" + step.label + "）");
     }
+    sfx(step.key.startsWith("shuffle") ? "shuffle"
+      : step.key === "box-cut" ? "boxCut" : "cut");
     renderSeats();
     await sleep(step.ms);
     if (S.ended) return false;
@@ -9289,6 +9667,7 @@ async function postBlindsAndAnte(order, sbP, bbP, sb, bb, ante, opts){
     markFrontChips(p);
     p.lastAction = label + " " + fmt(a);
     log(p.name + " " + label + " " + fmt(a));
+    sfx("chips", {small:true});
     renderSeats();
     chipTracePush("post", {playerId:p.id, pos:p.posLabel, kind:label,
       amount:a, dead:!!dead, paidPile:pileCopy(payment.paidPile),
@@ -9478,7 +9857,7 @@ async function collectAnteToCenter(info){
   renderSeats();
   chipTracePush("ante-to-center-flight", {playerId:bbP.id, amount:antePosted});
   await flyChips(from, centerPilePoint(),
-    exactDisplayPile(antePile, antePosted), 340);
+    exactDisplayPile(antePile, antePosted), 340, "collect");
   S.chipsInFlight -= antePosted;
   pileSubInto(S.inFlightPile, antePile);
   S.centerPot += antePosted;
@@ -9513,6 +9892,7 @@ async function playHeroHand(){
   if (S.level > (S.announcedLevel || 1)){
     S.announcedLevel = S.level;
     const [nsb, nbb, nante] = curBlinds();
+    sfx("milestone", {variant:"level"});
     setPhase("ここからブラインド上がります（Lv" + S.level + " " +
       fmt(nsb) + "-" + fmt(nbb) + "／アンティ" + fmt(nante) + "）");
     setWaitMsg("ブラインドアップ",
@@ -9815,6 +10195,7 @@ async function playHeroHand(){
     await holdH4hShowdownIfAllIn(active);
     if (S.ended) return;
     setPhase("ショーダウン：ディーラーがハンドを確認しています…");
+    sfx("flip");
     active.forEach(p => { p.showCards = true; });
     updatePotLayers(order);
     renderSeats(); renderHeroCards(false);
@@ -9832,7 +10213,7 @@ async function playHeroHand(){
   const toMuck = order.filter(p => !p.folded && ((p.visHeld || 0) > 0 || p.showCards));
   await sleep(rf(300, 450)); if (S.ended) return;
   await Promise.all(toMuck.map(p =>
-    flyCards(towardCenter(seatPoint(p), 0.3), muckPoint(), Math.max(1, p.visHeld || 5), 500)));
+    flyCards(towardCenter(seatPoint(p), 0.3), muckPoint(), Math.max(1, p.visHeld || 5), 500, "muck")));
   collectHands(order);
   table.deckReady = false; // next hand opens with collect / wash / deck-build
   // busts at this table (rank = players still alive incl. busted)
@@ -11326,6 +11707,7 @@ function tickInner(){
   if (catchUp && catchUpDone()) endCatchUp();
 }
 async function doBreak(){
+  sfx("milestone", {variant:"break"});
   S.onBreak = true; S.pendingBreak = false;
   S.breakEndAt = vnow() + BREAK_MIN * 60000;
   waitingTables().forEach(t => { t.crossedBreak = true; }); // floor resolves these after the break
@@ -11411,6 +11793,7 @@ async function doBreak(){
   S.tables.forEach(t => { t.deckReady = true; });
   S.levelEndAt = vnow() + levelDurationMs(S.level);
   const [sb, bb, ante] = curBlinds();
+  sfx("milestone", {variant:"resume"});
   log("ブレイク終了。Lv" + S.level + "（" + fmt(sb) + "-" + fmt(bb) + "／アンティ" + fmt(ante) + "）再開。", "sys");
   if (S.level === S.struct.regClose + 1) log("レジストレーション締切。リエントリーはできません。", "sys");
   S.tables.forEach(t => { if (t.id !== S.heroTableId) t.nextHandAt = Math.max(t.nextHandAt, vnow() + rf(20000, 70000)); });
@@ -11446,6 +11829,7 @@ function ftBubbleReached(){
     && remaining() <= FT_SIZE + 1;
 }
 async function announceHandForHand(){
+  sfx("milestone", {variant:"ft"});
   S.handForHand = true; S.h4hAnnounced = true; S.h4hRound = 0;
   log("残り8名。ファイナルテーブル（7名）までハンドフォーハンドを行います。" +
     "クロックは停止し、1ハンド終わるごとにタイマーが2分進みます。", "sys");
@@ -11677,6 +12061,7 @@ async function runFinalTablePhoto(){
   S.pendingBreak = false;
   S.ftPhoto = true;
   S.ftPhotoEndAt = vnow() + FT_PHOTO_MS;
+  sfx("milestone", {variant:"ft"});
   log("ファイナルテーブル確定（" + remaining() + "名）。写真撮影タイム30分、クロック停止。", "sys");
   setPhase("ファイナルテーブル写真撮影タイム");
   setWaitMsg("ファイナルテーブル写真撮影タイム",
@@ -11702,6 +12087,7 @@ async function runFinalTablePhoto(){
     if (t.nextDealerAt) t.nextDealerAt += FT_PHOTO_MS; });
   S.finalTable = true; S.ftPending = false;
   const [sb2, bb2, ante2] = curBlinds();
+  sfx("milestone", {variant:"resume"});
   log("ファイナルテーブル開始。Lv" + S.level + "（" + fmt(sb2) + "-" + fmt(bb2)
     + "／アンティ" + fmt(ante2) + "）。", "sys");
   setPhase("ファイナルテーブル開始");
@@ -12021,6 +12407,7 @@ function initialGroupSizes(n){
   return sizes;
 }
 function startTournament(){
+  unlockAudio(); // the start tap itself unlocks audio on iOS
   const key = document.querySelector('input[name="struct"]:checked').value;
   S.struct = STRUCTS[key];
   const fieldCenter = parseInt(document.querySelector('input[name="field"]:checked').value, 10);
@@ -12164,6 +12551,7 @@ async function runCountdown(token){
   }
   if (S.ended || token !== S.countdownToken) return;
   S.preStart = false; S.clockStarted = true; S.countdownSec = 0;
+  sfx("milestone", {variant:"level"});
   S.announceAt = Math.round(vnow());
   setPhase("Dealer, Shuffle Up and Deal!");
   setWaitMsg("Dealer, Shuffle Up and Deal!",
