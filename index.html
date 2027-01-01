@@ -283,8 +283,7 @@ try{
   .start-warn{text-align:center;color:var(--warn);font-size:13.5px;line-height:1.7;margin:6px 0 0}
   /* colour theme select: five felt swatches, each with all five
      chips on it so the chip contrast can be judged
-     before choosing. A normal setting, also switchable in game
-     from the small 「色」pill in the table's top-right corner. */
+     before choosing. Chosen on the start screen only. */
   .theme-select{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:10px 0 2px}
   .theme-select .fs-label{grid-column:1/-1;font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.08em}
   .theme-select .fs-label small{font-weight:600;letter-spacing:0;margin-left:6px}
@@ -305,34 +304,12 @@ try{
   .theme-swatch i.c25000{background:#c1272d}
   .theme-card .th-name{display:block;font-weight:800;font-size:12px;line-height:1.25;white-space:nowrap}
   @media (max-width:620px){.theme-select{margin-top:8px}.theme-swatch{width:40px}}
-  /* in-game theme switch: a small pill mirroring the DBG pill in
-     the opposite corner, clear of every fixed seat slot; the menu
-     drops below it only while open */
-  #themeWrap{position:absolute;right:8px;top:8px;z-index:30;
-    display:flex;flex-direction:column;align-items:flex-end;gap:5px}
-  #themeBtn{min-height:0;height:21px;padding:0 8px;border-radius:999px;
-    border:1px solid rgba(224,192,106,.32);background:var(--veilsoft);
-    color:var(--deepgold);opacity:.85;font-size:8.5px;font-weight:800;
-    letter-spacing:.1em;line-height:1;display:flex;align-items:center;gap:4px}
-  #themeBtn .th-dot{width:9px;height:9px;border-radius:50%;background:var(--felt);
-    box-shadow:inset 0 0 0 1.2px rgba(224,192,106,.8)}
-  #themeBtn[aria-expanded="true"]{background:var(--veilstrong);opacity:1;
-    border-color:rgba(224,192,106,.6)}
-  #themeMenu{position:absolute;right:0;top:53px;width:156px;
-    background:var(--veilmenu);border:1px solid rgba(201,164,74,.55);
-    border-radius:12px;padding:5px;box-shadow:0 10px 26px rgba(0,0,0,.5)}
-  #themeMenu[hidden]{display:none}
-  .theme-item{display:flex;width:100%;min-height:38px;align-items:center;gap:8px;
-    background:none;border:none;color:var(--deepink);font-size:12.5px;font-weight:700;
-    text-align:left;padding:6px 8px;border-radius:8px;white-space:nowrap}
-  .theme-item:active{background:rgba(244,241,232,.12)}
-  .theme-item .theme-swatch{width:34px;height:20px;margin:0;flex:none;gap:1px}
-  .theme-item .theme-swatch i{width:5.5px;height:4.5px}
-  .theme-item .state{margin-left:auto;font-size:11px;color:var(--deepgold);font-weight:800}
   /* sound on/off: a normal setting like the colour theme. On the
      start screen a labelled segmented switch; during play a small
-     pill stacked under the 「色」pill in the same corner, clear of
-     every fixed seat slot. The choice is kept on this device. */
+     pill alone in the table's top-right corner, mirroring the DBG
+     pill in the opposite corner and clear of every fixed seat
+     slot. The choice is kept on this device. */
+  #soundWrap{position:absolute;right:8px;top:8px;z-index:30}
   .sound-select{display:flex;align-items:center;gap:10px;margin:10px 0 2px;
     background:var(--panel);border:1.5px solid var(--line);border-radius:12px;
     padding:8px 10px 8px 12px;box-shadow:var(--shadow)}
@@ -1089,7 +1066,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2027-01-02-table-sounds</p>
+    <p class="build-tag">build 2027-01-02-shuffle-sound-pitch</p>
 
   </section>
 
@@ -1156,20 +1133,11 @@ try{
           <div class="debug-note">完全STOP中はクロック・ハンド・エントリー・他卓すべて停止し、再開しても停止していた時間の分は進みません。早送り中は離席扱いで進行し、ブラインド／アンティが引かれます。ブレイクを挟む場合は次レベル開始まで進みます。</div>
         </div>
       </div>
-      <!-- colour theme switch: a normal setting, not debug; the
-           small pill in the top-right corner, menu only while open -->
-      <div id="themeWrap">
-        <button id="themeBtn" type="button" aria-haspopup="true" aria-expanded="false"
-          aria-label="カラーテーマ切り替え" title="カラーテーマ"><span class="th-dot" aria-hidden="true"></span>色</button>
+      <!-- sound on/off pill: a normal setting, not debug -->
+      <div id="soundWrap">
         <button id="soundBtn" type="button" aria-pressed="true"
           aria-label="効果音オンオフ" title="効果音">音<span class="snd-state" id="soundState">ON</span></button>
-        <div id="themeMenu" hidden role="menu" aria-label="カラーテーマ">
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="green"><span class="theme-swatch" style="--sw:#2e5d46" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>グリーン</span><span class="state"></span></button>
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="true" data-theme="blue"><span class="theme-swatch" style="--sw:#06469b" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブルー</span><span class="state">✓</span></button>
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="sakura"><span class="theme-swatch" style="--sw:#cf5abd" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>桜色</span><span class="state"></span></button>
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="red"><span class="theme-swatch" style="--sw:#e8381f" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>赤</span><span class="state"></span></button>
-          <button type="button" class="theme-item" role="menuitemradio" aria-checked="false" data-theme="black"><span class="theme-swatch" style="--sw:#3a3a44" aria-hidden="true"><i class="c100"></i><i class="c500"></i><i class="c1000"></i><i class="c5000"></i><i class="c25000"></i></span><span>ブラック</span><span class="state"></span></button>
-        </div>
+      </div>
       </div>
     </div>
     <div id="preActionBar" aria-label="アクション予約">
@@ -1218,11 +1186,11 @@ const AUTO = TEST && params.get("auto") === "1";
 const SPEED = TEST ? Math.min(600, Math.max(1, parseFloat(params.get("speed") || "60"))) : 1;
 
 /* Colour theme (felt + whole tone; chip colours never change).
-   A normal display setting: chosen on the start screen or from
-   the 「色」pill during play, kept on this device so the next
-   visit opens in the same theme; blue is the default until a
-   choice is stored. The head script has already restored it
-   before first paint; this syncs the controls. */
+   A normal display setting chosen on the start screen only,
+   kept on this device so the next visit opens in the same
+   theme; blue is the default until a choice is stored. The
+   head script has already restored it before first paint;
+   this syncs the controls. */
 const THEME_KEYS = ["green", "blue", "sakura", "red", "black"];
 const THEME_CHROME = {green:"#101a13", blue:"#061f47", sakura:"#3d1233",
   red:"#21100d", black:"#141417"};
@@ -1231,11 +1199,6 @@ function applyTheme(key, save){
   document.documentElement.dataset.theme = key;
   document.querySelectorAll('input[name="theme"]').forEach(r => {
     r.checked = r.value === key; });
-  document.querySelectorAll(".theme-item").forEach(b => {
-    const on = b.dataset.theme === key;
-    b.setAttribute("aria-checked", on ? "true" : "false");
-    b.querySelector(".state").textContent = on ? "✓" : "";
-  });
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", THEME_CHROME[key]);
   if (save){
@@ -1246,34 +1209,12 @@ function applyTheme(key, save){
 applyTheme(document.documentElement.dataset.theme || "blue", false);
 document.querySelectorAll('input[name="theme"]').forEach(r =>
   r.addEventListener("change", () => { if (r.checked) applyTheme(r.value, true); }));
-{
-  const btn = $("themeBtn"), menu = $("themeMenu");
-  const closeMenu = () => { menu.hidden = true;
-    btn.setAttribute("aria-expanded", "false"); };
-  btn.addEventListener("click", ev => {
-    ev.stopPropagation();
-    const open = menu.hidden;
-    menu.hidden = !open;
-    btn.setAttribute("aria-expanded", open ? "true" : "false");
-  });
-  menu.querySelectorAll(".theme-item").forEach(b =>
-    b.addEventListener("click", () => { applyTheme(b.dataset.theme, true); closeMenu(); }));
-  document.addEventListener("click", ev => {
-    if (!menu.hidden && !$("themeWrap").contains(ev.target)) closeMenu();
-  });
-  document.addEventListener("keydown", ev => {
-    if (ev.key === "Escape" && !menu.hidden) closeMenu();
-  });
-}
 window.__setTheme = key => applyTheme(key, true);
 window.__theme = () => {
   let stored = null;
   try { stored = localStorage.getItem("nl27sd-theme"); } catch (e) {}
   return {theme:document.documentElement.dataset.theme, stored,
-    radio:(document.querySelector('input[name="theme"]:checked') || {}).value || null,
-    menuChecked:[...document.querySelectorAll(".theme-item")]
-      .filter(b => b.getAttribute("aria-checked") === "true")
-      .map(b => b.dataset.theme)};
+    radio:(document.querySelector('input[name="theme"]:checked') || {}).value || null};
 };
 
 /* ---------- table sounds (WebAudio synthesis, no audio files) ----------
@@ -1287,8 +1228,9 @@ window.__theme = () => {
    hand-for-hand, final table). Everything is synthesised from
    filtered noise and decaying sine partials, so the single HTML
    file stays self-contained. A normal setting like the colour
-   theme: chosen on the start screen or from the 「音」pill under
-   the 「色」pill during play, kept on this device; on by default
+   theme: chosen on the start screen or from the 「音」pill in
+   the table's top-right corner during play, kept on this
+   device; on by default
    until a choice is stored. The AudioContext is only created /
    resumed inside a tap (iOS), and nothing sounds while the DBG
    complete stop is in force, during an away catch-up replay or a
@@ -1442,13 +1384,13 @@ function sndSwish(t, dur, vol, f0, f1){ // a card sliding through air
   sndNoise(t, dur, "bandpass", f0, f1, 0.75, vol,
     Math.min(0.025, dur * 0.25));
 }
-function sndRiffle(t){ // the riffle: many tiny card-edge ticks
-  let tt = t;
-  for (let i = 0; i < 16; i++){
-    sndNoise(tt, 0.02, "bandpass", srnd(2600, 3800), null, 2.5, 0.03, 0.002);
-    tt += srnd(0.02, 0.036);
-  }
-  sndNoise(t, 0.55, "bandpass", 1000, 700, 0.8, 0.018, 0.06);
+function sndRiffle(t){ // the riffle: cards rubbing past each other,
+  // シャララ、シャララ -- two soft swells of sustained friction,
+  // low-passed and slow-attacking so no card-edge tick pokes out
+  sndNoise(t, 0.36, "bandpass", 650, 1500, 0.55, 0.052, 0.1);
+  sndNoise(t + 0.29, 0.38, "bandpass", 1500, 680, 0.55, 0.05, 0.09);
+  sndNoise(t, 0.7, "lowpass", 1150, 720, 0.6, 0.032, 0.12);
+  sndNoise(t + 0.05, 0.58, "bandpass", 2900, 2100, 0.45, 0.009, 0.16);
 }
 function sndWash(t, scale){ // cards washed face-down across the felt
   sndNoise(t, 1.7 * scale, "bandpass", 520, 980, 1.1, 0.038, 0.25 * scale);
@@ -1561,15 +1503,13 @@ function sfx(kind, opts){
       sndTap(t + 0.28, 0.07);
       sndTap(t + 0.62, 0.06);
       break;
-    case "cut":
-      sndSwish(t, 0.16, 0.04, 1500, 900);
-      sndTap(t + 0.17, 0.06);
+    case "cut": // one quick cut of the three
+      sndSwish(t, 0.11, 0.04, 1500, 900);
+      sndTap(t + 0.12, 0.055);
       break;
-    case "boxCut":
-      sndSwish(t, 0.16, 0.04, 1500, 900);
-      sndTap(t + 0.17, 0.06);
-      sndSwish(t + 0.45, 0.16, 0.038, 1400, 850);
-      sndTap(t + 0.62, 0.065);
+    case "boxCut": // a single cut, squared once -- never two
+      sndSwish(t, 0.18, 0.042, 1500, 900);
+      sndTap(t + 0.19, 0.065);
       break;
     case "turn": // the hero's turn: two soft notes, nothing more
       sndChime(t, 880, 0.04, 0.3);
@@ -1608,7 +1548,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /* Pitching pace is a per-dealer trait, held on the table for the
    dealer's stint there and re-rolled when the dealer changes
    (heroDealerChange / processDealerChanges / doBreak). The
-   established pace (factor 1) is the fastest any dealer pitches:
+   base pace (factor 1) is the fastest any dealer pitches:
    some dealers match it, the rest pitch a little slower, up to
    about 30% longer between cards. It scales the interval between
    pitched cards -- the initial deal and the draw delivery -- and
@@ -1616,7 +1556,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
    keep their own pace. */
 function rollDealerPitchFactor(){
   const r = rnd();
-  if (r < 0.4) return 1;              // fastest dealers: current pace
+  if (r < 0.4) return 1;              // fastest dealers: base pace
   if (r < 0.8) return rf(1.10, 1.18); // a little slower
   return rf(1.20, 1.30);              // the slowest, still only a little
 }
@@ -9475,7 +9415,7 @@ async function runDrawPhase(order){
         const slotIdx = decl.discards[j], card = replacements[j];
         const push = flyCards(deckPoint(), towardCenter(seatPoint(p), 0.3), 1, 200);
         const pull = flyCards(towardCenter(seatPoint(p), 0.3), muckPoint(), 1, 460);
-        await sleep(rf(190, 270) * pitchFactor);
+        await sleep(rf(230, 330) * pitchFactor);
         await Promise.all([push, pull]);
         if (S.ended) return null;
         pullToMuck([decl.discardCards[j]]);
@@ -9492,7 +9432,7 @@ async function runDrawPhase(order){
       // push-and-pull: the packet goes out, the discards come back
       const push = flyCards(deckPoint(), towardCenter(seatPoint(p), 0.3), count, 240);
       const pull = flyCards(towardCenter(seatPoint(p), 0.3), muckPoint(), count, 500);
-      await sleep(rf(230, 330) * pitchFactor);
+      await sleep(rf(280, 400) * pitchFactor);
       await Promise.all([push, pull]);
       if (S.ended) return null;
       pullToMuck(decl.discardCards);
@@ -9570,10 +9510,11 @@ async function dealerDeckPrep(opts){
    measured frame by frame from a live Japanese poker-room dealer
    (Nakano TRIGGER demonstration video): riffles about 1.2s each,
    the three-part cut about 1.6s in total. The labelled steps
-   below run the shuffles faster still, at 0.56-0.72s, with cut
-   0.33-0.45s each and a box cut of 1.05-1.5s (mean step sum about
-   4.4s); a brief 0.05-0.09s of squaring / hand transition sits
-   between steps, bringing the mean total to about 4.8s. No chip tidying: shuffling is the whole job,
+   below run the shuffles faster still, at 0.56-0.72s; the three
+   cuts are quick, 0.20-0.28s each, and the box cut is a single
+   cut of 0.75-1.0s (mean step sum about 3.5s); a brief
+   0.05-0.09s of squaring / hand transition sits between steps,
+   bringing the mean total to about 3.9s. No chip tidying: shuffling is the whole job,
    and the blinds/ante are posted in parallel while it happens
    (except the tournament's first hand, where the button and
    blinds were already out before the countdown). On the first
@@ -9588,11 +9529,11 @@ async function dealerShuffle(opts){
   const steps = [
     {key:"shuffle-1", label:"シャッフル 1/2", ms:rf(560, 720)},
     {key:"shuffle-2", label:"シャッフル 2/2", ms:rf(560, 720)},
-    {key:"cut-1", label:"カット 1/3", ms:rf(330, 450)},
-    {key:"cut-2", label:"カット 2/3", ms:rf(330, 450)},
-    {key:"cut-3", label:"カット 3/3", ms:rf(330, 450)},
+    {key:"cut-1", label:"カット 1/3", ms:rf(200, 280)},
+    {key:"cut-2", label:"カット 2/3", ms:rf(200, 280)},
+    {key:"cut-3", label:"カット 3/3", ms:rf(200, 280)},
     {key:"shuffle-3", label:"シャッフル", ms:rf(560, 720)},
-    {key:"box-cut", label:"ボックスカット", ms:rf(1050, 1500)}
+    {key:"box-cut", label:"ボックスカット", ms:rf(750, 1000)}
   ];
   S.shuffleActive = true; S.deckVisible = true; S.dealerCardMode = "shuffle";
   for (let i = 0; i < steps.length; i++){
@@ -10049,12 +9990,12 @@ async function playHeroHand(){
   setWaitMsg(S.heroAway ? "離席中" : "",
     S.heroAway ? "離席中です。手札は自動でフォールドします" : "ディーラーが配っています…");
   const dealOrder = order.map((_, i) => order[(i + 1) % order.length]); // left of button first
-  const pitchFactor = dealerPitchFactor(table); // this dealer's pace, fastest = current
+  const pitchFactor = dealerPitchFactor(table); // this dealer's pace, fastest = base
   for (let round = 0; round < 5; round++){
     for (const p of dealOrder){
       const card = S.cardState.stub.pop();
       const flight = flyCards(deckPoint(), towardCenter(seatPoint(p), 0.3), 1, 180);
-      await sleep(rf(180, 270) * pitchFactor); // pitching pace; other dealer actions stay fast
+      await sleep(rf(220, 330) * pitchFactor); // pitching pace; other dealer actions stay fast
       await flight;
       p.cards.push(card);
       p.visHeld = p.cards.length;
