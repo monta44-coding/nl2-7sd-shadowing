@@ -15,6 +15,8 @@
 <link rel="apple-touch-icon" href="apple-touch-icon-blue.png">
 <meta name="apple-mobile-web-app-title" content="大型2-7SD練習">
 <meta name="application-name" content="大型2-7SD練習">
+<meta name="apple-mobile-web-app-title" content="大型2-7SD練習">
+<meta name="application-name" content="大型2-7SD練習">
 <script>
 /* restore the colour theme before first paint (the choice is a
    display preference kept on this device; see applyTheme).
@@ -439,6 +441,10 @@ try{
     font-size:10.5px;font-weight:700;line-height:1.28;text-shadow:0 1px 3px rgba(0,0,0,.5);overflow:hidden}
   #phaseMsgText{display:block;width:100%;text-align:center;overflow-wrap:anywhere}
   #phaseMsg.announce{font-size:11px;font-weight:800;letter-spacing:.01em;color:var(--deepgold)}
+  /* floor announcements (オールインコール / ◯番シートアウト):
+     one short line, large, held in the centre message area for a
+     few seconds while play continues around it */
+  #phaseMsg.announce-big{font-size:16px;font-weight:800;letter-spacing:.05em;color:var(--deepgold)}
   #potGraphic{display:flex;align-items:flex-end;justify-content:center;gap:8px;height:46px;flex:none;width:100%}
   #potBox{display:block;color:var(--deepgold);font-weight:800;font-size:15.5px;line-height:1.25;height:19px;flex:none;white-space:nowrap}
   #turnTimer{display:block;color:#ffb1a3;font-weight:800;font-size:11.5px;line-height:1.25;height:12px;flex:none}
@@ -1066,7 +1072,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2027-01-02-made-low-value-open-memory</p>
+    <p class="build-tag">build 2027-01-02-allin-call-seatout-observed-table</p>
 
   </section>
 
@@ -2003,6 +2009,9 @@ const S = {
     chipChanges:0, chipExchanges:0, colorUps:0},
   entryTimes:[], imbalanceSince:0, consolidated:false, balanceLog:[], transits:[], balanceTrace:[], moveSeq:0, dbgLog:[],
   entrySchedule:[], entryPlan:null, heroHandActive:false, heroJoinWaitUntil:0, dealerLog:[], heroDealerGreetPending:false,
+  // the destination table's hand in progress, watched while the
+  // hero walks there / waits to join (startObservedHand)
+  observedHand:null,
   handNo:0, heroHands:0, heroMaxStack:START_STACK,
   pot:0, phase:"", actingId:-1,
   // hero clock: null unless the hero is on a manual decision;
@@ -2112,15 +2121,58 @@ function log(msg, kind){ if (kind === "sys" && msg) dbgEvent(msg); }
 function fitPhaseMsg(){
   const el = $("phaseMsg"), inner = $("phaseMsgText");
   if (!el || !inner) return;
-  let size = el.classList.contains("announce") ? 11 : 10.5;
+  let size = el.classList.contains("announce-big") ? 16
+    : el.classList.contains("announce") ? 11 : 10.5;
   el.style.fontSize = size + "px";
   while (size > 7.5 && (inner.offsetHeight > el.clientHeight ||
       inner.scrollWidth > el.clientWidth + 1)){
     size -= 0.5; el.style.fontSize = size + "px";
   }
 }
+/* Floor announcements the dealer calls out loud -- 「オールイン
+   コール」when an all-in is called, 「◯番シートアウト」when a
+   seat empties. One short line held large in the centre message
+   area for a few seconds; play continues around it, so setPhase
+   keeps updating S.phase underneath and the current phase text
+   comes back when the announcement ends. Announcements queue:
+   two busts in one hand are called one after the other, never
+   over each other. */
+let announceQueue = [], announceRunning = false;
+function announce(text, ms){
+  if (catchUp || S.ended || !S.started) return;
+  announceQueue.push({text, ms:ms || 3000});
+  if (!announceRunning) runAnnouncements();
+}
+async function runAnnouncements(){
+  announceRunning = true;
+  while (announceQueue.length && !S.ended){
+    const a = announceQueue.shift();
+    const el = $("phaseMsg");
+    $("phaseMsgText").textContent = a.text;
+    el.classList.add("announce", "announce-big");
+    fitPhaseMsg();
+    sfx("milestone");
+    dbgEvent("アナウンス：" + a.text);
+    await sleep(a.ms);
+  }
+  announceQueue = [];
+  announceRunning = false;
+  if (catchUp) return;
+  const el = $("phaseMsg");
+  el.classList.remove("announce-big");
+  el.classList.toggle("announce",
+    S.phase.indexOf("Dealer, Shuffle Up and Deal!") === 0);
+  $("phaseMsgText").textContent = S.phase;
+  fitPhaseMsg();
+}
+function announceSeatOut(p){
+  const seatNo = (p && p.seatNo) ||
+    (p && p.inTransit && p.inTransit.seatNo) || 0;
+  if (seatNo) announce(seatNo + "番シートアウト", 3500);
+}
 function setPhase(msg){ S.phase = msg;
   if (catchUp) return; // replaying an absence: no per-step rendering
+  if (announceRunning){ renderPot(); return; } // announcement holds the centre
   const el = $("phaseMsg");
   $("phaseMsgText").textContent = msg;
   el.classList.toggle("announce", msg.indexOf("Dealer, Shuffle Up and Deal!") === 0);
@@ -5700,9 +5752,15 @@ function renderStatus(){
   $("ckReg").textContent = regMs <= 0 ? "CLOSED"
     : isFinite(regMs) ? remainStr(regMs) : "-";
   const h = hero();
+  // While the hero is moving tables the destination seat already
+  // shows on the felt with 「移動中」, but the chips are still in
+  // the rack being carried: no stack amount anywhere (seat card
+  // or hand panel) until they actually sit down, or it reads as
+  // chips already sitting at the new seat.
+  const heroMoving = !!h.inTransit;
   // the hero stack/BB lives in the hand panel below, not the clock bar;
   // on a re-entry it stays blank until the stack is handed over
-  $("heroStack").innerHTML = stackNotYetHandedOver(h) ? ""
+  $("heroStack").innerHTML = heroMoving || stackNotYetHandedOver(h) ? ""
     : isAllIn(h) ? '0<span class="allin-pill">ALL-IN</span>'
     : fmt(h.stack) + "・" + bbStr(h.stack, handBB);
   $("heroPos").textContent = h.posLabel || "-";
@@ -5715,20 +5773,20 @@ function renderStatus(){
   const heroSeatNo = (h.inTransit && h.inTransit.seatNo) ||
     h.seatNo || 0;
   $("hsSeatNo").textContent = heroSeatNo ? "#" + heroSeatNo : "";
-  $("hsAllIn").hidden = !isAllIn(h);
-  $("hsStack").innerHTML = stackNotYetHandedOver(h) ? ""
+  $("hsAllIn").hidden = heroMoving || !isAllIn(h);
+  $("hsStack").innerHTML = heroMoving || stackNotYetHandedOver(h) ? ""
     : isAllIn(h) ? '0<span class="allin-pill">ALL-IN</span>'
     : fmt(h.stack) + " <small>(" + bbStr(h.stack, handBB) + ")</small>";
   $("hsAct").textContent = seatStatusText(h) +
     (h.drawCount !== null && h.inHand && !h.folded && !isWinner(h) && !/チェンジ|パット/.test(h.lastAction || "")
       ? "・" + (h.drawCount === 0 ? "パット" : h.drawCount + "枚チェンジ") : "");
   const hsBet = $("hsBet");
-  hsBet.hidden = !((h.frontChips || 0) > 0);
+  hsBet.hidden = heroMoving || !((h.frontChips || 0) > 0);
   hsBet.className = "bet num" + (isAllIn(h) ? " allin-bet" : "");
   if ((h.frontChips || 0) > 0)
     hsBet.textContent = fmt(h.betRound - (h.blindCollected || 0));
   const hsAnte = $("hsAnte");
-  hsAnte.hidden = !((h.anteFront || 0) > 0);
+  hsAnte.hidden = heroMoving || !((h.anteFront || 0) > 0);
   if ((h.anteFront || 0) > 0) hsAnte.textContent = fmt(h.anteFront);
   updateAwayUI();
 }
@@ -6942,6 +7000,20 @@ function heroDrawDecision(){
 }
 
 /* ---------- betting round ---------- */
+/* An all-in has been called and nobody is left who can still
+   make a betting decision: every live hand is all-in, or one
+   stack remains against all-ins (nobody can be bet into after
+   the draw either). From here the dealer does no chip work at
+   all -- no gathering front bets into the centre, no exchange,
+   no change handed over, no uncalled excess counted back. The
+   chips stay exactly where they sit, the hand proceeds to the
+   draw / showdown, and everything (side-pot layers, uncalled
+   excess, deferred change) is settled once, in the award. */
+const allInSettled = order => {
+  const act = order.filter(p => !p.folded);
+  return act.some(p => p.stack === 0 && p.contrib > 0) &&
+    act.filter(p => p.stack > 0).length < 2;
+};
 async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raises0){
   S.preActionWindow = true; // pre-fold / check-fold / discard pre-select window
   S.dealingWindow = false; S.postDrawWindow = false; // betting pre-selection takes over
@@ -6965,6 +7037,7 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
      re-raise, until a full raise (or a bet after checks) clears
      the block. */
   const raiseBlocked = new Set();
+  let allInCallAnnounced = false; // 「オールインコール」, once per round
   const active = () => order.filter(p => p.inHand && !p.folded);
   let idx = firstIdx;
   let guard = 0;
@@ -7076,6 +7149,12 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
     // betting round; nothing is gathered into the centre here
     const frontBefore = p.frontChips || 0;
     let payment = null;
+    // the bet being faced is (or includes) an all-in at this
+    // level: a call here is the dealer calling 「オールインコール」
+    const facingAllInBet = currentBet > 0 && order.some(q =>
+      q !== p && !q.folded && q.stack === 0 && q.contrib > 0 &&
+      q.betRound >= currentBet);
+    let allInCallNow = false;
     const pushPayment = amt => {
       payment = pushBetChips(p, amt);
       p.contrib += payment.amount; S.pot += payment.amount;
@@ -7121,6 +7200,9 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
     } else if (d.type === "call"){
       const amt = pushPayment(Math.min(toCall, p.stack));
       p.betRound += amt;
+      // calling an all-in bet, or calling all-in oneself: either
+      // way an all-in has just been called
+      if (facingAllInBet || p.stack === 0) allInCallNow = true;
       // all-in call: the ALL-IN pill + red badge say it; act stays short
       p.lastAction = p.stack === 0 ? "コール" : "コール " + fmt(p.betRound);
       log(p.name + " コール " + fmt(amt) + (p.stack === 0 ? "（オールイン）" : ""));
@@ -7131,6 +7213,7 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
       if (to <= currentBet){ // short all-in call
         const amt = pushPayment(p.stack);
         p.betRound += amt;
+        allInCallNow = true;
         p.lastAction = "オールイン";
         log(p.name + " オールイン " + fmt(p.betRound));
       } else {
@@ -7166,6 +7249,10 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
     if (d.type === "fold") sfx("fold");
     else if (d.type === "check") sfx("check");
     else sfx("chips", {big:p.stack === 0});
+    if (allInCallNow && !allInCallAnnounced){
+      allInCallAnnounced = true;
+      announce("オールインコール", 3000);
+    }
     acted.add(p.id);
     if (p.isHero) S.heroActedThisRound = true;
     S.actingId = -1;
@@ -7199,15 +7286,22 @@ async function bettingRound(order, firstIdx, phase, startBet, minRaiseInc, raise
     // closes, before the draw (collectFrontChips), or nets it into
     // the award if the hand ends by folds. The betting round is
     // never stopped mid-street to make change.
+    // ...unless this fold settles an all-in: with no betting
+    // decision left for anyone, the blind stays in front of the
+    // folded seat like every other chip and is settled in the
+    // award -- no centre collection, exchange or change now
+    const blindSettledSkip = d.type === "fold" && phase === "pre" &&
+      allInSettled(order);
     const blindDefer = d.type === "fold" && phase === "pre" &&
       ["SB", "BB", "BTN/SB"].includes(p.posLabel) &&
       foldedBlindNeedsSettlement(p);
-    if (blindDefer)
+    if (blindDefer && !blindSettledSkip)
       chipTracePush("blind-fold-deferred", {playerId:p.id,
         pos:p.posLabel, front:p.frontChips || 0,
         change:p.blindPayment ? p.blindPayment.change : 0});
     const blindCollect = (d.type === "fold" && phase === "pre" &&
-      ["SB", "BB", "BTN/SB"].includes(p.posLabel) && !blindDefer)
+      ["SB", "BB", "BTN/SB"].includes(p.posLabel) && !blindDefer &&
+      !blindSettledSkip)
       ? collectFoldedBlind(p, order) : null;
     if (d.type === "fold" && (p.visHeld || 0) > 0){
       // Cards pushed forward, then the dealer mucks them — but the
@@ -7662,9 +7756,15 @@ async function awardPot(order, active){
       if (S.ended) return;
     }
   } else {
+    // an uncalled excess settled inside this award (the all-in
+    // no-collection path) is not pot anyone won: the amount
+    // named is the contested pot only
+    const returnTotal = [...returnById.values()]
+      .reduce((a, amt) => a + amt, 0);
     const phaseText = isSplit
       ? "スプリット：" + winnerNames + "（純増 " + netText + "）"
-      : winnerNames + " がポット " + fmt(S.pot) + " を獲得（純増 " + netText + "）";
+      : winnerNames + " がポット " + fmt(S.pot - returnTotal) +
+        " を獲得（純増 " + netText + "）";
     setPhase(phaseText);
     renderSeats();
     await sleep(rf(650, 850)); if (S.ended) return; // winner registers, chips still in place
@@ -7695,6 +7795,10 @@ function canReentry(p){ return regOpen() && p.reentries < MAX_REENTRY; }
 function handleBust(p, rankAtBust){
   // remove from table; schedule AI reentry or eliminate
   const table = tableById(p.tableId);
+  // the dealer calls the emptying seat to the floor -- only at
+  // the hero's table, where it can actually be heard (a re-entry
+  // afterwards does not un-call it)
+  if (table && table.id === S.heroTableId) announceSeatOut(p);
   const bustWhere = table ? " T" + (table.id + 1) + " #" + (p.seatNo || "?") : "";
   const bustPos = p.posLabel ? "（" + p.posLabel + "）" : "";
   // SB/BB busting leaves a dead small blind next hand: the
@@ -8233,7 +8337,13 @@ function imbalanceDue(){
 function eligibleSeated(table){
   ensureSeatNos(table);
   return table.seats.map(id => S.players[id])
-    .filter(pl => pl && pl.alive && pl.stack > 0 && !pl.procedureUntil &&
+    // an all-in player in the hand in progress (stack behind is
+    // zero, chips already in) is still an established seat for
+    // the blind rotation: excluding them shifted the next BTN /
+    // SB calculation while a mover was arriving mid-hand
+    .filter(pl => pl && pl.alive &&
+      (pl.stack > 0 || (pl.inHand && (pl.contrib || 0) > 0)) &&
+      !pl.procedureUntil &&
       !pl.seatProcedurePending && !pl.inTransit &&
       !stackNotYetHandedOver(pl))
     .sort((a, b) => (a.seatNo || 99) - (b.seatNo || 99));
@@ -8868,6 +8978,15 @@ function startBalancePlan(plan){
   if (heroTr){
     S.heroTableId = heroTr.to.id; // the hero's view follows them
     S.heroJoinWaitUntil = 0;
+    // the destination table's hand in progress is visible from
+    // the moment the move is announced, all the way there. A
+    // hand due to end right now resolves first, and the next
+    // hand dealt there is the one watched on the walk.
+    if (heroTr.to.started){
+      if (!S.observedHand && heroTr.to.nextHandAt <= vnow() + 3000)
+        backgroundHand(heroTr.to);
+      startObservedHand(heroTr.to, heroTr.to.nextHandAt);
+    }
     // the table the hero left deals its next hand on schedule
     // without them; it is not frozen at the moment they stood
     if (heroTr.from && heroTr.from.started)
@@ -8958,9 +9077,16 @@ function moverArrives(tr){
       && !(to.dealerChangeUntil && vnow() < to.dealerChangeUntil);
     if (handInProgress)
       S.heroJoinWaitUntil = Math.min(to.nextHandAt, vnow() + 300000);
+    // a hand that started while the hero was walking (the one
+    // watched on the way ended, the next was dealt) is watched
+    // from the seat the same way
+    if (handInProgress && !S.observedHand)
+      startObservedHand(to, to.nextHandAt);
     const stillComing = incomingTo(to.id).length;
     const heroWaits = willWaitNextHand(p, to);
-    setPhase(heroWaits
+    // while the hand in progress is on view it owns the centre
+    // message; the arrival itself is in the wait panel
+    if (!S.observedHand) setPhase(heroWaits
       ? moveDestLabel(tr.plan, to) + "に着席しました（次のハンドは1回休み）"
       : handInProgress
       ? moveDestLabel(tr.plan, to) + "に着席しました（進行中のハンド終了後に参加）"
@@ -9089,6 +9215,13 @@ function attemptBalanceTick(){
   if (!S.started || S.ended) return;
   const plan = planBalanceAction();
   if (!plan) return;
+  // nobody moves into or out of the table whose hand in progress
+  // the hero is watching; it waits for that hand to end
+  if (S.observedHand && plan.moves.some(m =>
+      (m.from && m.from.id === S.observedHand.table.id) ||
+      m.to.id === S.observedHand.table.id)){
+    S.balancePending = true; return;
+  }
   const heroMoves = plan.moves.some(m => m.p.isHero) ||
     (plan.type === "open-table"
       && S.players.some(pl => pl.pendingSeat && pl.isHero));
@@ -10162,15 +10295,27 @@ async function playHeroHand(){
   // does the dealer gather the front bets (blinds included) into
   // the centre pot, before the draw declarations. If everyone
   // folded, the front chips stay where they are and are awarded
-  // directly from their seats.
-  if (active.length > 1 && order.some(p => (p.frontChips || 0) > 0)){
+  // directly from their seats. The same when an all-in has been
+  // called and no betting decision remains for anyone
+  // (allInSettled): no centre collection, no exchange, no change,
+  // no uncalled excess counted back -- the chips stay in front of
+  // their seats through the draw and showdown, and the award
+  // settles layers, excess and change in one go at the end.
+  const settledPre = active.length > 1 && allInSettled(order);
+  if (settledPre){
+    dbgEvent("オールイン確定：中央回収・両替・釣り・未コール返却を省略し、そのままドローへ");
+    if (!hero().folded)
+      setWaitMsg("", "チェンジカードを選んでおけます（もう一度タップで解除）");
+  }
+  if (active.length > 1 && !settledPre &&
+      order.some(p => (p.frontChips || 0) > 0)){
     if (!hero().folded)
       setWaitMsg("", "チェンジカードを選んでおけます（もう一度タップで解除）");
     setPhase("ディーラーがベットをポットへ集めています…");
     await collectFrontChips(order, "pre-draw-closed");
     if (S.ended) return;
   }
-  if (active.length > 1){
+  if (active.length > 1 && !settledPre){
     // an uncalled excess over a short all-in call comes straight
     // back to the bettor now, before the draw declarations: the
     // centre is left holding main (+ side) only
@@ -10228,7 +10373,11 @@ async function playHeroHand(){
     await bettingRound(order, firstPost, "post", 0, bb, 0);
     if (S.ended) return;
     active = order.filter(p => !p.folded);
-    if (active.length > 1 && uncalledExcessInfo(order)){
+    // an all-in called with nobody left to decide: no centre
+    // collection or uncalled-excess return here either -- the
+    // award settles it all at showdown (see allInSettled)
+    if (active.length > 1 && uncalledExcessInfo(order) &&
+        !allInSettled(order)){
       // a post-draw bet only partly called by a short all-in:
       // the dealer gathers the front bets, counts the pot and
       // hands the uncalled excess back before showdown, exactly
@@ -10289,6 +10438,7 @@ async function playHeroHand(){
     const rank = remaining();
     await sleep(rf(1600, 2900)); if (S.ended) return; // chip count / qualify
     if (p.isHero){ p.alive = false; S.heroBustRank = rank;
+      announceSeatOut(p); // 「◯番シートアウト」
       dbgEvent("バスト あなた T" + (table.id + 1) + " #" + (p.seatNo || "?") +
         "（" + rank + "位相当）");
       if (table.lastBlindIds &&
@@ -10502,6 +10652,7 @@ function showSeatProcedure(p){
   if (!p.entryLabel || !p.procedureUntil) return;
   if (p.tableId !== S.heroTableId || hero().inTransit) return;
   if (S.heroHandActive) return; // never announced over a running hand
+  if (S.observedHand) return; // nor over the watched hand in progress
   if (S.buttonDecisionActive) return; // nor over the new-table opening
   const msg = seatProcedurePhase(p);
   setPhase(msg.phase);
@@ -10589,11 +10740,12 @@ function startSeatProcedure(p, dest){
     // for the gap, and a not-yet-started table never begins.
     const destNow = tableById(dest.id);
     if (destNow && destNow.started &&
-        dest.id === S.heroTableId && !S.heroHandActive){
+        dest.id === S.heroTableId && !S.heroHandActive &&
+        !S.observedHand){
       const nextQ = seatProcedureQueuedAt(dest.id)[0];
       if (nextQ) startSeatProcedure(nextQ, destNow);
     }
-    if (p.tableId === S.heroTableId && !S.heroHandActive && !S.onBreak &&
+    if (p.tableId === S.heroTableId && !S.heroHandActive && !S.observedHand && !S.onBreak &&
         !S.buttonDecisionActive &&
         !seatProcedureQueuedAt(S.heroTableId).length &&
         !hero().inTransit && !seatProcedurePendingAt(S.heroTableId).length){
@@ -10615,6 +10767,10 @@ function startSeatProcedure(p, dest){
    procedure runs join the queue and are done next, still before
    the shuffle. */
 async function runSeatProceduresBetweenHands(){
+  // the watched hand in progress at the destination table is a
+  // running hand: check-ins wait until it ends (the main loop
+  // runs them again after waitHeroJoinHand, before the deal)
+  if (S.observedHand) return;
   processPendingSeats(); // anyone ready to sit, sits and queues now
   while (!S.ended){
     const active = seatProcedurePendingAt(S.heroTableId);
@@ -10684,8 +10840,22 @@ function processEntries(){
 }
 
 /* ---------- background tables ---------- */
-function backgroundHand(table){
-  if (!table.started){ table.nextHandAt = vnow() + 60000; return; } // waiting: no hand, no blinds
+/* One abstract hand at another table, split into plan and
+   apply. The plan decides everything (contestants, commits,
+   layered awards, blind attrition) against the stacks as they
+   stand; applying it moves the chips. A normal background hand
+   plans and applies in the same instant, exactly as before.
+   The exception is the hand in progress at the table the hero
+   is moving to: that plan is made when the hero starts walking
+   there, its commits are put out in front of the seats at once,
+   and the hand is then watched live -- positions, card backs,
+   front bets, pot, whose action, draw declarations -- until it
+   ends on its original schedule and the award lands. Nothing
+   about the timing or the amounts changes; the hero simply
+   sees the table they are walking to instead of a message. */
+function planBackgroundHand(table, observed){
+  const reschedule = ms => { if (!observed) table.nextHandAt = ms; return null; };
+  if (!table.started) return reschedule(vnow() + 60000); // waiting: no hand, no blinds
   // A just-opened table decides its button only once everyone
   // assigned to it has arrived and sat down. At the hero's
   // table (including while the hero is still walking there)
@@ -10695,9 +10865,8 @@ function backgroundHand(table){
   // mover arrives and every check-in is done (the procedure
   // checks below then run the handovers before the first hand).
   if (table.buttonDecisionPending &&
-      (table.id === S.heroTableId || incomingTo(table.id).length)){
-    table.nextHandAt = vnow() + 5000; return;
-  }
+      (observed || table.id === S.heroTableId || incomingTo(table.id).length))
+    return reschedule(vnow() + 5000);
   if (table.buttonDecisionPending)
     table.seats.forEach(id => { const pl = S.players[id];
       if (pl && stackNotYetHandedOver(pl) && !pl.seatProcedurePending &&
@@ -10708,23 +10877,24 @@ function backgroundHand(table){
   // while its movers rack and stand.
   const procedure = seatProcedurePendingAt(table.id);
   if (procedure.length){ // newcomer still being checked in: no immediate deal
-    table.nextHandAt = Math.max(...procedure.map(pl => pl.procedureUntil)) + 4000;
-    return;
+    return reschedule(Math.max(...procedure.map(pl => pl.procedureUntil)) + 4000);
   }
   const queuedProc = seatProcedureQueuedAt(table.id);
   if (queuedProc.length){
     // between hands at this table: the dealer checks in one queued
     // newcomer now, before the next shuffle; the rest follow in
-    // later gaps, one at a time
+    // later gaps, one at a time. While the hero is watching this
+    // table the check-in waits for the hand to end instead (the
+    // main loop runs it before the hero is dealt in).
+    if (observed) return null;
     startSeatProcedure(queuedProc[0], table);
     table.nextHandAt = Math.max(table.nextHandAt || 0,
       queuedProc[0].procedureUntil + 4000);
-    return;
+    return null;
   }
-  if (table.dealerChangeUntil && vnow() < table.dealerChangeUntil){
-    table.nextHandAt = table.dealerChangeUntil + rf(5000, 15000);
-    return; // dealer change in progress at this table
-  }
+  if (table.dealerChangeUntil && vnow() < table.dealerChangeUntil)
+    return reschedule(table.dealerChangeUntil + rf(5000, 15000));
+    // dealer change in progress at this table
   // No colour-up at this table on its own: the denomination is
   // collected once, from every table at once, between hero hands
   // or on a break (performColorUp). Until that moment this table
@@ -10740,12 +10910,12 @@ function backgroundHand(table){
   // the hand in progress to finish, the others play on without
   // them and the hero joins from the next hand
   const seatedAll = eligibleSeated(table).filter(pl => !pl.isHero);
-  if (seatedAll.length < 2){ table.nextHandAt = vnow() + 60000; return; }
+  if (seatedAll.length < 2) return reschedule(vnow() + 60000);
   // same blind rotation as the hero's table: a just-seated
   // player between BTN and SB waits for the button to pass, and
   // a dead SB runs with no small blind
   const {order:seated, waiting, deadSb} = computeHandOrder(table, seatedAll);
-  if (seated.length < 2){ table.nextHandAt = vnow() + 60000; return; }
+  if (seated.length < 2) return reschedule(vnow() + 60000);
   table.deadSbNext = false; // consumed by this hand
   // A new hand at this table ends every seat status from before it
   // (新規エントリー / 着席 / 次ハンドから …): without this, players
@@ -10883,12 +11053,6 @@ function backgroundHand(table){
   const weights = contestants.map(p => p.skill === "strong" ? 1.35 : p.skill === "mid" ? 1.0 : 0.72);
   let x = rnd() * weights.reduce((a,b) => a + b, 0), wi = 0;
   for (let i = 0; i < weights.length; i++){ x -= weights[i]; if (x <= 0){ wi = i; break; } }
-  const potPile = {};
-  contestants.forEach((p, i) => {
-    const payment = payFromStack(p, commits[i]);
-    pileAddInto(potPile, payment.exactPile);
-    settleChangeNow(p, payment);
-  });
   // Layered like a real side pot: rank the contestants (the
   // weighted winner first, the rest shuffled), then each layer
   // goes to the best-ranked player who actually put chips into
@@ -10908,15 +11072,10 @@ function backgroundHand(table){
     if (winner && layerAmt > 0)
       awardById.set(winner.id, (awardById.get(winner.id) || 0) + layerAmt);
   }
-  // physical piles follow the same amounts (dealer exchange only
-  // if the denominations cannot be split that way)
-  const awardList = [...awardById.entries()];
-  const split = splitPile(potPile, awardList.map(([, amt]) => amt));
-  awardList.forEach(([id, amt], i) => {
-    S.players[id].stack += amt;
-    pileAddInto(S.players[id].chips, split.piles[i]);
-  });
-  // blind/ante attrition for the rest of the table (chips move to the pot winner over time)
+  // blind/ante attrition for the rest of the table (chips move to
+  // the pot winner over time): decided here, moved on apply --
+  // at the watched table it sits in the centre as dead money
+  let attrition = null;
   const others = seated.filter(p => !contestants.includes(p));
   if (others.length && rnd() < .9){
     const payer = pick(others);
@@ -10926,8 +11085,13 @@ function backgroundHand(table){
     // through blind attrition either
     if (h4hPlan && !h4hPlan.allInCall)
       amt = Math.min(amt, Math.max(0, payer.stack - currentChipUnit()));
-    if (amt > 0) transferChips(payer, contestants[wi], amt);
+    if (amt > 0) attrition = {payer, to:contestants[wi], amt};
   }
+  return {table, seated, waiting, deadSb, sbP, bbP, bb, postReg,
+    contestants, commits, awardById, attrition, prepaid:false};
+}
+function finalizeBackgroundHandPlan(plan, keepVisual){
+  const {table, seated} = plan;
   const busted = seated.filter(p => p.stack === 0);
   busted.forEach(p => handleBust(p, remaining()));
   // hand cycle includes the dealer's between-hands work: collect /
@@ -10949,7 +11113,7 @@ function backgroundHand(table){
         : pool.find(pl => (pl.seatNo || 0) > (table.buttonSeatNo || 0)) || pool[0];
       table.nextButtonId = cand.id;
     }
-    seated.forEach(pl => { pl.inHand = false; });
+    if (!keepVisual) seated.forEach(pl => { pl.inHand = false; });
   }
   // a background hand takes about as long as a hero-table hand,
   // and a shorter-handed table plays faster: fewer players to
@@ -10959,9 +11123,281 @@ function backgroundHand(table){
   const paceBySize = {2:.62, 3:.72, 4:.82, 5:.9, 6:.97, 7:1.04};
   table.nextHandAt = vnow() + 4000
     + rf(90000, 205000) * (1 + Math.min(S.level, 6) * 0.02)
-      * (paceBySize[seated.length] || 1) * (postReg ? .82 : 1)
+      * (paceBySize[seated.length] || 1) * (plan.postReg ? .82 : 1)
     + (busted.length ? rf(20000, 45000) : 0);
   if (table.id === S.heroTableId) renderSeats(); // hero watching this table
+}
+function applyBackgroundHandPlan(plan){
+  const {contestants, commits, awardById, attrition} = plan;
+  const potPile = {};
+  contestants.forEach((p, i) => {
+    const payment = payFromStack(p, commits[i]);
+    pileAddInto(potPile, payment.exactPile);
+    settleChangeNow(p, payment);
+  });
+  // physical piles follow the same amounts (dealer exchange only
+  // if the denominations cannot be split that way)
+  const awardList = [...awardById.entries()];
+  const split = splitPile(potPile, awardList.map(([, amt]) => amt));
+  awardList.forEach(([id, amt], i) => {
+    S.players[id].stack += amt;
+    pileAddInto(S.players[id].chips, split.piles[i]);
+  });
+  if (attrition) transferChips(attrition.payer, attrition.to, attrition.amt);
+  finalizeBackgroundHandPlan(plan, false);
+}
+function backgroundHand(table){
+  const plan = planBackgroundHand(table, false);
+  if (plan) applyBackgroundHandPlan(plan);
+}
+
+/* ---------- the destination table, watched live ----------
+   The hero is walking to a table where a hand is already in
+   progress, or has sat down there to wait for it to finish.
+   That hand is planned now (planBackgroundHand), the commits
+   go out in front of their seats and the dead money into the
+   centre, and the rest of the hand plays out in view on its
+   original schedule: pre-draw action, draw declarations,
+   post-draw action, showdown, award, seat-out calls. The hero
+   joins from the next hand, exactly as before -- only the
+   blind message is gone. */
+function startObservedHand(table, endsAt){
+  if (!table || S.observedHand || S.heroHandActive || S.ended) return null;
+  if (!table.started || table.id !== S.heroTableId) return null;
+  if (!endsAt || endsAt <= vnow() + 3000) return null;
+  const plan = planBackgroundHand(table, true);
+  if (!plan) return null;
+  plan.prepaid = true;
+  S.pot = 0; S.centerPot = 0; S.centerPile = {};
+  S.potLayers = null; S.potLayerPiles = null; S.potLayerLabels = null;
+  S.dealerCardMode = ""; S.actingId = -1;
+  const commitOf = new Map(plan.contestants.map((p, i) => [p.id, plan.commits[i]]));
+  const maxCommit = Math.max(...plan.commits);
+  // the raiser reads as the deepest commit closest to the button;
+  // everyone else at that level called it
+  const raiser = plan.seated.filter(p => commitOf.get(p.id) === maxCommit)
+    .pop() || null;
+  plan.seated.concat(plan.waiting).forEach(p => {
+    resetVis(p);
+    p.contrib = 0; p.betRound = 0; p.drawCount = null;
+    p.showCards = false; p.cards = []; p.blindCollected = 0;
+  });
+  plan.seated.forEach(p => {
+    const commit = commitOf.get(p.id) || 0;
+    if (!commit){
+      p.folded = true; p.visHeld = 0; p.lastAction = "フォールド";
+      return;
+    }
+    p.folded = false; p.visHeld = 5;
+    const payment = payFromStack(p, commit);
+    settleChangeNow(p, payment);
+    p.frontChips = payment.amount;
+    p.frontPile = pileCopy(payment.exactPile);
+    p.contrib = commit; p.betRound = commit;
+    markFrontChips(p);
+    p.lastAction = p.stack === 0
+      ? (p === raiser ? "オールイン" : "コール")
+      : p === raiser && commit > plan.bb ? "レイズ " + fmt(commit)
+      : "コール " + fmt(commit);
+    S.pot += commit;
+  });
+  if (plan.attrition){
+    const payment = payFromStack(plan.attrition.payer, plan.attrition.amt);
+    settleChangeNow(plan.attrition.payer, payment);
+    S.centerPot = payment.amount;
+    S.centerPile = pileCopy(payment.exactPile);
+    S.pot += payment.amount;
+  }
+  const obs = {table, plan, startAt:vnow(), endsAt, stage:"pre",
+    applied:false, done:null, resolveDone:null};
+  obs.done = new Promise(res => { obs.resolveDone = res; });
+  S.observedHand = obs;
+  dbgEvent("移動先卓 T" + (table.id + 1) + " の進行中ハンドを表示（" +
+    plan.seated.length + "名、ポット " + fmt(S.pot) + "）");
+  // an all-in already called at this table is announced as the
+  // hero arrives, so the state of the hand reads at once
+  const allInCalled = plan.contestants.some((p, i) =>
+    p.stack === 0 && plan.commits[i] > 0 &&
+    plan.commits.some((c, j) => j !== i && c >= plan.commits[i]));
+  if (allInCalled) announce("オールインコール", 3000);
+  renderSeats();
+  runObservedHand(obs);
+  return obs;
+}
+function observedRecipients(plan){
+  const map = new Map(plan.awardById);
+  if (plan.attrition)
+    map.set(plan.attrition.to.id,
+      (map.get(plan.attrition.to.id) || 0) + plan.attrition.amt);
+  return map;
+}
+async function awardObservedHand(obs){
+  if (obs.applied) return;
+  obs.applied = true;
+  const plan = obs.plan;
+  const recipientsMap = observedRecipients(plan);
+  const commitOf = p => {
+    const i = plan.contestants.indexOf(p);
+    return i >= 0 ? plan.commits[i] : 0;
+  };
+  plan.seated.forEach(p => {
+    const gross = recipientsMap.get(p.id) || 0;
+    p.winGross = gross;
+    p.winNet = gross - commitOf(p);
+    p.winnerFlag = gross > 0 && plan.awardById.has(p.id);
+    p.winAmt = p.winnerFlag ? Math.max(0, p.winNet) : 0;
+    if (p.winnerFlag)
+      p.lastAction = "WINNER" + (p.winNet > 0 ? " +" + fmt(p.winNet) : "");
+  });
+  const winners = plan.seated.filter(p => p.winnerFlag);
+  const phaseText = winners.map(p => p.name).join("・") +
+    " がポット " + fmt(S.pot) + " を獲得（純増 " +
+    winners.map(p => signedAmt(p.winNet)).join("／") + "）";
+  setPhase(phaseText);
+  renderSeats();
+  await sleep(650); // winner registers, chips still in place
+  const src = awardSourceState(plan.seated);
+  const recipients = [...recipientsMap.entries()]
+    .map(([id, amt]) => ({p:S.players[id], need:amt}));
+  const moves = planAwardMoves(plan.seated, recipients, src);
+  await executeAwardMoves(plan.seated, moves, src, recipientsMap,
+    phaseText, null, []);
+  finalizeBackgroundHandPlan(plan, true);
+  renderSeats();
+}
+function cleanupObservedVisual(obs){
+  const plan = obs.plan;
+  plan.seated.forEach(p => {
+    p.cards = []; p.showCards = false; p.drawCount = null;
+    p.lastAction = ""; p.posLabel = ""; p.posCat = "";
+    p.inHand = false; p.folded = false; p.contrib = 0; p.betRound = 0;
+    p.winnerFlag = false; p.winAmt = 0;
+    resetVis(p);
+  });
+  plan.waiting.forEach(p => { p.visHeld = 0; p.visForward = 0; });
+  if (!S.heroHandActive){
+    S.pot = 0; S.centerPot = 0; S.centerPile = {};
+    S.potLayers = null; S.potLayerPiles = null; S.potLayerLabels = null;
+    S.dealerCardMode = "";
+  }
+  S.actingId = -1;
+}
+function finishObservedHand(obs, aborted){
+  if (S.observedHand !== obs){
+    if (obs.resolveDone) obs.resolveDone();
+    return;
+  }
+  if (!obs.applied && !aborted && !S.ended){
+    // a DBG jump / error cut the watch short: settle the planned
+    // hand at once, without the visual award, so stacks, busts
+    // and the button rotation land exactly as planned
+    obs.applied = true;
+    const plan = obs.plan;
+    const recipientsMap = observedRecipients(plan);
+    const totalPile = pileMerge(plan.seated.map(p => p.frontPile)
+      .concat([S.centerPile]));
+    const list = [...recipientsMap.entries()];
+    const split = splitPile(totalPile, list.map(([, amt]) => amt));
+    list.forEach(([id, amt], i) => {
+      S.players[id].stack += amt;
+      pileAddInto(S.players[id].chips, split.piles[i]);
+    });
+    finalizeBackgroundHandPlan(plan, true);
+  }
+  cleanupObservedVisual(obs);
+  S.observedHand = null;
+  renderSeats();
+  if (obs.resolveDone) obs.resolveDone();
+}
+async function runObservedHand(obs){
+  const plan = obs.plan;
+  const total = Math.max(4000, obs.endsAt - obs.startAt);
+  const showdownAt = obs.endsAt - clamp(total * .09, 4000, 9000);
+  const drawAt = obs.startAt + (showdownAt - obs.startAt) * .42;
+  const postAt = obs.startAt + (showdownAt - obs.startAt) * .68;
+  const contestants = plan.contestants;
+  const alive = () => !S.ended && S.observedHand === obs;
+  const waitUntil = async t => {
+    const ms = t - vnow();
+    if (ms > 0) await sleep(ms);
+  };
+  try {
+    // pre-draw action still running at the table
+    let i = 0;
+    while (alive() && !S.debugJumpPending && vnow() < drawAt){
+      const actors = contestants.filter(p => p.stack > 0);
+      const p = actors.length ? actors[i++ % actors.length] : null;
+      S.actingId = p ? p.id : -1;
+      setPhase(p ? "プリドロー・" + p.name + "の番です"
+        : "オールイン：ドローへ");
+      renderSeats();
+      await sleep(Math.min(rf(3000, 6000),
+        Math.max(200, drawAt - vnow())));
+    }
+    if (!alive()) return finishObservedHand(obs, true);
+    if (S.debugJumpPending) return finishObservedHand(obs, false);
+    // draw declarations, one seat at a time
+    obs.stage = "draw";
+    const drawSlice = Math.max(600,
+      (postAt - drawAt) / Math.max(1, contestants.length));
+    for (const p of contestants){
+      if (!alive() || S.debugJumpPending) break;
+      const r = rnd();
+      const n = r < .18 ? 0 : r < .6 ? 1 : r < .88 ? 2 : 3;
+      p.drawCount = n; p.visForward = n; p.visHeld = 5 - n;
+      p.declaredAt = vnow();
+      p.lastAction = n === 0 ? "パット" : n + "枚チェンジ";
+      S.actingId = p.id;
+      setPhase("ドロー宣言：" + p.name + " " + p.lastAction);
+      renderSeats();
+      await sleep(Math.min(drawSlice, Math.max(200, postAt - vnow())));
+      p.visHeld = 5; p.visForward = 0;
+      renderSeats();
+    }
+    if (!alive()) return finishObservedHand(obs, true);
+    if (S.debugJumpPending) return finishObservedHand(obs, false);
+    // post-draw action, or straight to showdown against all-ins
+    obs.stage = "post";
+    const stackActors = contestants.filter(p => p.stack > 0);
+    if (stackActors.length >= 2){
+      let j = 0;
+      const checked = new Set();
+      while (alive() && !S.debugJumpPending && vnow() < showdownAt){
+        const p = stackActors[j++ % stackActors.length];
+        S.actingId = p.id;
+        if (!checked.has(p.id)){
+          checked.add(p.id);
+          p.lastAction = "チェック";
+        }
+        setPhase("ポストドロー・" + p.name + "の番です");
+        renderSeats();
+        await sleep(Math.min(rf(3000, 6000),
+          Math.max(200, showdownAt - vnow())));
+      }
+    } else {
+      S.actingId = -1;
+      setPhase("オールイン：ショーダウンへ");
+      renderSeats();
+      await waitUntil(showdownAt);
+    }
+    if (!alive()) return finishObservedHand(obs, true);
+    if (S.debugJumpPending) return finishObservedHand(obs, false);
+    // showdown, award, then the winner registers until the hand's
+    // scheduled end -- the hero is dealt in from the next hand
+    obs.stage = "showdown";
+    S.actingId = -1;
+    setPhase("ショーダウン：ディーラーがハンドを確認しています…");
+    sfx("flip");
+    renderSeats();
+    await sleep(Math.min(1800, Math.max(300, obs.endsAt - vnow() - 2500)));
+    if (!alive()) return finishObservedHand(obs, true);
+    await awardObservedHand(obs);
+    await waitUntil(obs.endsAt);
+    finishObservedHand(obs, false);
+  } catch (e){
+    S.lastObservedError = String(e && e.message || e);
+    finishObservedHand(obs, false);
+  }
 }
 
 /* ---------- balancing between hero hands ---------- */
@@ -10972,7 +11408,10 @@ function showBalanceWait(transits){
     const label = plan => moveDestLabel(plan, heroTr.to);
     const dest = label(heroTr.plan);
     const title = heroTr.planType === "table-break" ? "テーブルブレイク" : "席移動";
-    setPhase(title + "：あなたが" + dest + "へ移動します");
+    // the destination hand in progress owns the centre message
+    // while it is on view; the move itself is in the wait panel
+    if (!S.observedHand)
+      setPhase(title + "：あなたが" + dest + "へ移動します");
     setWaitMsg(dest + "へ移動中", S.heroAway
       ? "離席中のため、スタッフがチップを移動させています。到着したら新しい卓で再開します…"
       : "チップをラックに入れて移動しています。行き先の卓は進行中です。到着後、進行中のハンドが終わり次第次のハンドから参加します…");
@@ -11019,6 +11458,16 @@ async function balanceTables(){
     }
     const plan = planBalanceAction();
     if (!plan) break;
+    // nobody moves into or out of the table whose hand in
+    // progress the hero is watching: the move waits for that
+    // hand to end, like a move out of the hero's own hand
+    if (S.observedHand && plan.moves.some(m =>
+        (m.from && m.from.id === S.observedHand.table.id) ||
+        m.to.id === S.observedHand.table.id)){
+      await Promise.race([S.observedHand.done, sleep(5000)]);
+      if (S.ended) return;
+      continue;
+    }
     const touchesHero = plan.moves.some(m =>
       m.p.isHero || m.from.id === S.heroTableId || m.to.id === S.heroTableId);
     const soonReady = S.players.some(pl => pl.pendingSeat && !pl.inTransit
@@ -11070,8 +11519,8 @@ async function balanceTables(){
 }
 /* The hero has sat down at a table where a hand is already in
    progress: the table does not stop or restart for them. The
-   hero watches the rest of that hand (the abstract background
-   hand resolves at its scheduled end, hero not dealt in) and
+   hero watches the rest of that hand in view (startObservedHand:
+   cards, chips and action on the felt, hero not dealt in) and
    joins from the next hand. */
 async function waitHeroJoinHand(){
   if (!S.heroJoinWaitUntil || S.heroJoinWaitUntil <= vnow()){
@@ -11081,9 +11530,13 @@ async function waitHeroJoinHand(){
   if (!table || !table.started || hero().inTransit){
     S.heroJoinWaitUntil = 0; return;
   }
+  if (!S.observedHand) startObservedHand(table, table.nextHandAt);
   while (!S.ended && !S.debugJumpPending && vnow() < S.heroJoinWaitUntil){
     const leftSec = Math.ceil((S.heroJoinWaitUntil - vnow()) / 1000);
-    setPhase("着席済み：進行中のハンドが終わり次第、次のハンドから参加します");
+    // the hand on view owns the centre message; the wait panel
+    // carries the join timing
+    if (!S.observedHand)
+      setPhase("着席済み：進行中のハンドが終わり次第、次のハンドから参加します");
     setWaitMsg("次のハンドから参加",
       "この卓は進行中です。進行中のハンドの終了まで目安あと"
       + leftSec + "秒。終わり次第、次のハンドから配札されます…");
@@ -11092,10 +11545,17 @@ async function waitHeroJoinHand(){
   }
   S.heroJoinWaitUntil = 0;
   if (S.ended || S.debugJumpPending) return;
-  // resolve the hand that was in progress (hero not dealt in),
-  // then the main loop deals the hero into the next one
-  const t2 = tableById(S.heroTableId);
-  if (t2 && t2.started && vnow() >= t2.nextHandAt) backgroundHand(t2);
+  if (S.observedHand && S.observedHand.table.id === S.heroTableId){
+    // the watched hand settles itself (award, seat-outs, button);
+    // the hero is dealt in only once it has fully ended
+    await Promise.race([S.observedHand.done, sleep(20000)]);
+    if (S.ended || S.debugJumpPending) return;
+  } else {
+    // resolve the hand that was in progress (hero not dealt in),
+    // then the main loop deals the hero into the next one
+    const t2 = tableById(S.heroTableId);
+    if (t2 && t2.started && vnow() >= t2.nextHandAt) backgroundHand(t2);
+  }
   renderSeats(); renderStatus();
 }
 async function heroWaitingLoop(){
@@ -11750,7 +12210,10 @@ function tickInner(){
       // that table plays on without them (backgroundHand never
       // deals the hero in); it does not stop and wait
       const heroWatching = t.id === S.heroTableId && hero().inTransit;
-      if ((t.id !== S.heroTableId || heroWatching) && t.started
+      // the watched hand at the destination table settles itself
+      // on schedule (runObservedHand); never resolve it abstractly
+      const observed = S.observedHand && S.observedHand.table.id === t.id;
+      if ((t.id !== S.heroTableId || heroWatching) && !observed && t.started
           && t.seats.length >= 2 && now >= t.nextHandAt) backgroundHand(t);
       // a started table too short to deal has no hand in
       // progress, so a queued newcomer check-in runs now
@@ -12274,7 +12737,7 @@ async function mainLoopInner(){
       if (S.ended) return;
     } else {
       const ht = tableById(S.heroTableId);
-      if (!S.handForHand && ht && ht.started && ht.nextDealerAt && vnow() >= ht.nextDealerAt){
+      if (!S.handForHand && !S.observedHand && ht && ht.started && ht.nextDealerAt && vnow() >= ht.nextDealerAt){
         await heroDealerChange(false); // between hands, clock keeps running
         if (S.ended) return;
       }
@@ -12308,7 +12771,10 @@ async function mainLoopInner(){
     // showing at the hero's table -- after the event no stack
     // anywhere holds the retired chip or an odd remainder, and
     // no amount path creates either again.
-    if (colorUpDueForPlayers(S.players.filter(pl => pl.alive))){
+    // not while the destination hand is being watched: its front
+    // bets are already out, so the sweep waits for the next gap
+    if (!S.observedHand &&
+        colorUpDueForPlayers(S.players.filter(pl => pl.alive))){
       const summary = performColorUp(
         S.players.filter(pl => pl.alive),
         "between-hands", S.heroTableId);
@@ -12346,6 +12812,10 @@ async function mainLoopInner(){
     await waitHeroJoinHand();
     if (S.ended) return;
     if (S.debugJumpPending) continue; // jump instead of dealing
+    // check-ins that queued while the destination hand was being
+    // watched run now, between that hand and the hero's first
+    await runSeatProceduresBetweenHands();
+    if (S.ended) return;
     // hand-for-hand: both tables deal together; the next hand on
     // either table waits until both have finished this one
     const h4h = S.handForHand && remaining() === FT_SIZE + 1;
@@ -12732,7 +13202,11 @@ $("seatOutBtn").addEventListener("click", () => {
   if (!S.started || S.ended || catchUp || debugStop) return;
   showModal("チップ放棄してシートアウトしますか？",
     "現在のスタック " + fmt(hero().stack) + " を放棄して終了します。結果画面を表示し、他卓の進行も止まります。一時的に席を離れるだけなら「離席」ボタンを使ってください。",
-    [{label:"シートアウトする", cls:"danger", fn:() => finish("シートアウト", remaining())},
+    [{label:"シートアウトする", cls:"danger", fn:() => {
+       // 「◯番シートアウト」のアナウンスを聞いてから結果画面へ
+       announceSeatOut(hero());
+       sleep(2200).then(() => finish("シートアウト", remaining()));
+     }},
      {label:"続ける", cls:"primary", fn:() => {}}]);
 });
 
@@ -12838,6 +13312,13 @@ if (TEST){
     dealerNextInMin:S.tables.map(t=>t.nextDealerAt?+((t.nextDealerAt-vnow())/60000).toFixed(1):null),
     dealerPitchFactors:S.tables.map(t=>t.pitchFactor?+t.pitchFactor.toFixed(3):null),
     heroHandActive:S.heroHandActive,
+    observed:S.observedHand ? {tableId:S.observedHand.table.id,
+      stage:S.observedHand.stage,
+      endsInMs:Math.round(S.observedHand.endsAt - vnow()),
+      contestants:S.observedHand.plan.contestants.map(p => p.id),
+      commits:S.observedHand.plan.commits.slice()} : null,
+    announceQueue:announceQueue.map(a => a.text),
+    phaseMsgText:$("phaseMsgText").textContent,
     heroAway:S.heroAway, heroAwayHand:S.heroAwayHand,
     heroClock:S.heroClock ? {
       elapsedMs:Math.round(vnow() - S.heroClock.startedAt),
@@ -13703,6 +14184,19 @@ if (TEST){
   window.__backgroundHand = (tableId) => {
     const t = tableById(tableId);
     if (t){ t.nextHandAt = 0; backgroundHand(t); }
+    renderSeats(); renderStatus();
+    return window.__simState();
+  };
+  window.__announce = (text, ms) => { announce(text, ms); return true; };
+  /* Watch the destination table's hand in progress (test only):
+     point the hero's view at a started table whose hand ends
+     remainMs from now and start the observed hand there. */
+  window.__startObserved = (tableId, remainMs) => {
+    const t = tableById(tableId);
+    if (!t) return null;
+    S.heroTableId = tableId;
+    t.nextHandAt = vnow() + (remainMs || 60000);
+    startObservedHand(t, t.nextHandAt);
     renderSeats(); renderStatus();
     return window.__simState();
   };
