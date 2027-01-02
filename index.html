@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja" data-theme="blue">
+<html lang="ja" data-theme="sakura">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -7,7 +7,8 @@
 <script>
 /* restore the colour theme before first paint (the choice is a
    display preference kept on this device; see applyTheme).
-   Blue is the default when no choice is stored yet. */
+   Sakura is the default when no choice is stored yet (the
+   opening selection, hyper, carries it as its default colour). */
 try{
   var _t = localStorage.getItem("nl27sd-theme");
   if (["green","blue","sakura","red","black"].includes(_t))
@@ -994,7 +995,7 @@ try{
 <meta property="og:url" content="https://monta44-coding.github.io/nl2-7sd-shadowing/">
 <meta property="og:image" content="https://monta44-coding.github.io/nl2-7sd-shadowing/og.png">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="apple-touch-icon" href="apple-touch-icon-blue.png">
+<link rel="apple-touch-icon" href="apple-touch-icon-black.png">
 <meta name="apple-mobile-web-app-title" content="大型2-7SD練習">
 <meta name="application-name" content="大型2-7SD練習">
 </head>
@@ -1025,7 +1026,7 @@ try{
     <div class="section-head">ストラクチャー</div>
     <div class="group-label">国内大会</div>
     <div class="struct-list" role="radiogroup" aria-label="ストラクチャー選択">
-        <label class="struct-row"><input type="radio" name="struct" value="H" checked><span class="st-main"><span class="st-name">ハイパー</span><span class="st-sub">15分ブラインド</span></span><span class="st-entry"><span class="k">エントリー数</span><span class="v num">30〜50</span></span><span class="st-check" aria-hidden="true">✓</span></label>
+        <label class="struct-row"><input type="radio" name="struct" value="H" checked><span class="st-main"><span class="st-name">ハイパー</span><span class="st-sub">20分/15分ブラインド</span></span><span class="st-entry"><span class="k">エントリー数</span><span class="v num">30〜50</span></span><span class="st-check" aria-hidden="true">✓</span></label>
         <label class="struct-row"><input type="radio" name="struct" value="B"><span class="st-main"><span class="st-name">ターボ</span><span class="st-sub">20分ブラインド</span></span><span class="st-entry"><span class="k">エントリー数</span><span class="v num">70〜100</span></span><span class="st-check" aria-hidden="true">✓</span></label>
         <label class="struct-row"><input type="radio" name="struct" value="A"><span class="st-main"><span class="st-name">スタンダード</span><span class="st-sub">25分ブラインド</span></span><span class="st-entry"><span class="k">エントリー数</span><span class="v num">70〜100</span></span><span class="st-check" aria-hidden="true">✓</span></label>
     </div>
@@ -1038,8 +1039,8 @@ try{
     <div class="section-head">カラー</div>
     <div class="color-row" role="radiogroup" aria-label="カラーテーマ">
       <label class="theme-card" style="background:linear-gradient(180deg,#22714f,#14503a)"><input type="radio" name="theme" value="green">グリーン</label>
-      <label class="theme-card" style="background:linear-gradient(180deg,#0d55b8,#06469b)"><input type="radio" name="theme" value="blue" checked>ブルー</label>
-      <label class="theme-card" style="background:linear-gradient(180deg,#d96fc4,#b83fa6)"><input type="radio" name="theme" value="sakura">桜色</label>
+      <label class="theme-card" style="background:linear-gradient(180deg,#0d55b8,#06469b)"><input type="radio" name="theme" value="blue">ブルー</label>
+      <label class="theme-card" style="background:linear-gradient(180deg,#d96fc4,#b83fa6)"><input type="radio" name="theme" value="sakura" checked>桜色</label>
       <label class="theme-card" style="background:linear-gradient(180deg,#f04428,#c22a16)"><input type="radio" name="theme" value="red">赤</label>
       <label class="theme-card" style="background:linear-gradient(180deg,#43434e,#232329)"><input type="radio" name="theme" value="black">ブラック</label>
     </div>
@@ -1082,7 +1083,7 @@ try{
 
     <div class="start-foot">
       <button type="button" id="termsBtn">利用規約</button>・<button type="button" id="privacyBtn">プライバシーポリシー</button><br>
-      ver 1.0.0　<span class="build-tag">build 2027-01-02-logo-full</span>
+      ver 1.0.0　<span class="build-tag">build 2027-01-02-hyper-sengoku</span>
     </div>
   </section>
 
@@ -1212,14 +1213,14 @@ const SPEED = TEST ? Math.min(600, Math.max(1, parseFloat(params.get("speed") ||
 /* Colour theme (felt + whole tone; chip colours never change).
    A normal display setting chosen on the start screen only,
    kept on this device so the next visit opens in the same
-   theme; blue is the default until a choice is stored. The
+   theme; sakura is the default until a choice is stored. The
    head script has already restored it before first paint;
    this syncs the controls. */
 const THEME_KEYS = ["green", "blue", "sakura", "red", "black"];
 const THEME_CHROME = {green:"#101a13", blue:"#061f47", sakura:"#3d1233",
   red:"#21100d", black:"#141417"};
 function applyTheme(key, save){
-  if (!THEME_KEYS.includes(key)) key = "blue";
+  if (!THEME_KEYS.includes(key)) key = "sakura";
   document.documentElement.dataset.theme = key;
   document.querySelectorAll('input[name="theme"]').forEach(r => {
     r.checked = r.value === key; });
@@ -1231,7 +1232,7 @@ function applyTheme(key, save){
   }
   return key;
 }
-applyTheme(document.documentElement.dataset.theme || "blue", false);
+applyTheme(document.documentElement.dataset.theme || "sakura", false);
 document.querySelectorAll('input[name="theme"]').forEach(r =>
   r.addEventListener("change", () => { if (r.checked) applyTheme(r.value, true); }));
 window.__setTheme = key => applyTheme(key, true);
@@ -1862,22 +1863,20 @@ function blindsAt(level){
   const r = v => Math.round(v / 100000) * 100000;
   return [r(sb), r(bb), r(ante)];
 }
-const BLINDS_H = [ // hyper: 15min levels, EPT-style ladder, reg close end of Lv7
-  [100,300,400],[200,400,600],[200,500,700],[300,600,900],[400,800,1200],
-  [500,1000,1500],[600,1200,1800],[1000,1500,2500],[1000,1500,2500],[1000,2000,3000],
-  [1000,2500,3500],[1500,3000,4500],[2000,4000,6000],[2000,5000,7000],[3000,6000,9000],
-  [3000,6000,9000],
-  // from here the ladder joins the standard continuation
-  [4000,8000,12000],[5000,10000,15000],[6000,12000,18000],[10000,15000,25000],
-  [10000,20000,30000],[15000,30000,45000],[20000,40000,60000],[25000,50000,75000],
-  [30000,60000,90000],[40000,80000,120000],[50000,100000,150000],[60000,120000,180000],
-  [75000,150000,225000],[100000,200000,300000],[150000,300000,450000],[200000,400000,600000]
+const BLINDS_H = [ // hyper: Sengoku-type ladder, 20min to Lv12 then 15min, reg close at Lv8 start
+  [100,200,300],[100,300,400],[200,400,600],[200,500,700],[300,600,900],
+  [400,800,1200],[500,1000,1500],[500,1500,2000],[1000,2000,3000],[1500,3000,4500],
+  [2000,4000,6000],[2500,5000,7500],[3000,6000,9000],[4000,8000,12000],[5000,10000,15000],
+  [5000,15000,20000],[10000,20000,30000],[15000,30000,45000],[20000,40000,60000],[25000,50000,75000],
+  [30000,60000,90000],[40000,80000,120000],[50000,100000,150000],[50000,150000,200000],[100000,200000,300000],
+  [150000,300000,450000],[200000,400000,600000],[250000,500000,750000],[300000,600000,900000]
 ];
 const STRUCTS = {
-  H: { key:"H", name:"ハイパー（15分ブラインド）", blinds:BLINDS_H, levelMin: () => 15,
-       breaksAfter:[4, 10], regClose:7, entryMin:30, entryMax:50, initialMax:10,
-       defaultColor:"blue", defaultStrength:"easy",
-       note:"全レベル15分。ブレイクはLv4終了後とLv10終了後に各10分。レジスト締切はLv7終了時。" },
+  H: { key:"H", name:"ハイパー（20分/15分ブラインド）", blinds:BLINDS_H,
+       levelMin: lv => lv <= 12 ? 20 : 15,
+       breaksAfter:[6, 12], regClose:7, entryMin:30, entryMax:50, initialMax:10,
+       defaultColor:"sakura", defaultStrength:"easy",
+       note:"Lv12まで20分、Lv13から15分。ブレイクはLv6終了後とLv12終了後に各10分。レジスト締切はLv8開始時（Lv7終了時）。" },
   B: { key:"B", name:"ターボ（20分ブラインド）", blinds:BLINDS_B, levelMin: () => 20, breaksAfter:[6], regClose:7,
        entryMin:70, entryMax:100, initialMax:12,
        defaultColor:"blue", defaultStrength:"standard",
@@ -13154,7 +13153,7 @@ function startTournament(){
   S.centerChipLabel = ""; S.chipLabelLog = [];
   document.body.classList.add("playing");
   $("startScreen").hidden = true;
-  applyTheme(document.documentElement.dataset.theme || "blue", false);
+  applyTheme(document.documentElement.dataset.theme || "sakura", false);
   $("gameScreen").hidden = false;
   $("statusBar").hidden = false;
   const [sb, bb, ante] = curBlinds();
@@ -13254,7 +13253,7 @@ window.__startConfig = () => ({
   strength:fieldStrength, vib:vibOn,
   theme:document.documentElement.dataset.theme,
   structs:Object.fromEntries(Object.values(STRUCTS).map(st => [st.key, {
-    name:st.name, levelMin:st.levelMin(1), regClose:st.regClose,
+    name:st.name, levelMin:st.levelMin(1), levelMin13:st.levelMin(13), regClose:st.regClose,
     breaksAfter:st.breaksAfter, entryMin:st.entryMin, entryMax:st.entryMax,
     defaultColor:st.defaultColor, defaultStrength:st.defaultStrength,
     blinds:st.blinds.slice(0, 18)}])),
