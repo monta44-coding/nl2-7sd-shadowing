@@ -1066,7 +1066,7 @@ try{
     </div>
 
     <button class="start-btn" id="startBtn" type="button">トーナメント開始</button>
-    <p class="build-tag">build 2027-01-02-riffle-grains-wash</p>
+    <p class="build-tag">build 2027-01-02-made-low-value-open-memory</p>
 
   </section>
 
@@ -1992,6 +1992,9 @@ const S = {
   // how many raises there were and the final bet level in BB
   // (1 raise at ~3BB = a 2-bet pot, 2+ = a 3-bet pot or bigger)
   preDrawRaises:null, preDrawBetBB:null,
+  // hero's typed open size, remembered for the rest of that
+  // level only: {level, amount} or null (see heroRaiseDefault)
+  heroOpenMemory:null,
   totalEntries:0, entryTarget:0, initialCount:0, nextRivalIdx:0, fieldRange:{min:75,max:85,label:"80前後",center:80},
   stats:{newEntries:0, bustEligible:0, reentryDecided:0, reentryCompleted:0, bustTotal:0,
     bustFinalEligible:0, reentryFinalDecided:0, gambleAllins:0, dealerChanges:0,
@@ -2565,13 +2568,24 @@ function normalizeRaiseAmount(value, minTo, maxTo){
    selected; facing a raise, the default multiple shrinks the
    same way (3x deep, 2.5x shallow, 2.2x very shallow). The
    preset choices themselves are unchanged. With no bet faced
-   post-draw, keep the usual first-bet sizing. */
+   post-draw, keep the usual first-bet sizing.
+   One exception: an open size the hero typed in by hand and
+   actually opened with is remembered for the rest of that
+   level (the hand's applied level, so a hand that started
+   before the clock rose still counts as the old level) and
+   becomes the open default, shown in the amount box first.
+   Once the level moves on the memory no longer matches and
+   the usual depth-based default returns by itself. A preset
+   tap or a slider drag is a one-off size and is not stored,
+   and neither is a typed all-in. */
 function heroRaiseDefault(ctx, minTo, maxTo){
   let raw;
   const snap = (v, options) => options.reduce((best, o) =>
     Math.abs(o - v) < Math.abs(best - v) ? o : best, options[0]);
   if (ctx.phase === "pre" && !ctx.raises)
-    raw = handBlinds()[1] * snap(openBaseBB(), [2, 2.2, 2.5, 3, 3.5, 4]);
+    raw = S.heroOpenMemory && S.heroOpenMemory.level === handLevel()
+      ? S.heroOpenMemory.amount
+      : handBlinds()[1] * snap(openBaseBB(), [2, 2.2, 2.5, 3, 3.5, 4]);
   else if (ctx.currentBet > 0 && ctx.phase === "pre")
     raw = ctx.currentBet * snap(avgStackBB() >= 45 ? 3
       : avgStackBB() >= 22 ? 2.5 : 2.2, [2, 2.2, 2.5, 3, 3.5, 4]);
@@ -4942,15 +4956,24 @@ function potPresetAmount(frac, pot, currentBet, toCall, minRaiseTo, maxTo){
    position against a pat instead of mostly checking back, and
    9-lows keep betting multiway instead of shutting down. In a
    2-bet pot (pre-draw ended at an open and calls, or smaller)
-   an in-position 9-low -- pat or drawn, heads-up or multiway --
-   value-bets almost always (~95%): live, nobody checks that
-   hand back in a small pot. In a 3-bet pot or bigger the rates
-   below stand as they are. The
-   7/8-lows pat against a draw still check a little more often
-   than the 9-lows (they can trap and check-raise; the 9-low
-   charges the draw), but they no longer check everything
-   either. Sizes stay ordered by strength: 9-lows bet small to
-   medium, never as big as 7/8-lows. The drawing side bets by
+   an in-position made 9-low or better -- 7/8-low included,
+   pat or drawn, heads-up or multiway -- value-bets almost
+   always (~95%): live, nobody checks 85432 back in position
+   in a small pot, and the old line that floored only the
+   9-low left a pat 8-low checking back more than half the
+   time. Every other made-low spot carries a floor too (see
+   the floor table where betP is settled): in position in a
+   3-bet pot a made low still bets 80-88%+, out of position
+   it leads 72-92%+ depending on pot size and how many are
+   in, so the check that remains is a small trapping /
+   check-raising slice, never the default. Multiway does not
+   decay a made hand into checking either: live, an 8-low
+   bets almost always even multiway (more worse hands to
+   charge, more draws to price), and a strong 9-low (96/97)
+   still bets at a high rate; only a 98-low keeps a mild
+   multiway cut. Sizes stay
+   ordered by strength: 9-lows bet small to medium, never as
+   big as 7/8-lows. The drawing side bets by
    the strength it made, with 7-lows and bluffs spread over
    every size and strong 8-lows carrying the big sizes. Draw
    against draw, the out-of-position side keeps many 7/8-lows
@@ -4988,6 +5011,7 @@ function aiPostDrawInner(p, ctx){
   const strong8 = top === 8 && (second <= 6 || (second === 7 && third <= 6));
   const weak8 = top === 8 && !strong8;               // never true
   const good9 = top === 9 && second <= 6;            // 96-low or better
+  const strong9 = top === 9 && second <= 7;          // 96/97-low
   const goodT = top === 10 && second <= 8;           // T7/T8-low
   // how wide this player bets: aggressive, bluff-heavy (and a
   // little loose) types value-bet even T-lows live, passive
@@ -5022,7 +5046,9 @@ function aiPostDrawInner(p, ctx){
     ? ctx.preDrawRaises <= 1 &&
       (ctx.preDrawBetBB == null || ctx.preDrawBetBB <= 4.5)
     : S.pot <= bb * 13;
-  const ipNineSmallPot = isIP && top === 9 && smallPot;
+  const madeLow = top <= 9;                          // 7/8/9-low made
+  const strongMade = top <= 8 || good9;              // 96-low or better
+  const ipMadeSmallPot = isIP && madeLow && smallPot;
   const checkedTo = ctx.checkedTo != null ? ctx.checkedTo
     : (ctx.toCall === 0 && isIP);
   const bettorDraw = ctx.bettorDrawCount != null ? ctx.bettorDrawCount
@@ -5092,37 +5118,40 @@ function aiPostDrawInner(p, ctx){
     const aggroAdj = pers.aggro * [0.04, 0.09, 0.14][skill];
     if (selfPat && !oppPat){
       // pat vs draw: the drawing side holds the nut advantage,
-      // but live pat hands -- 9-lows above all -- still lead for
-      // value and to charge the draw instead of checking
-      // everything. 96-low leads most, 97/98-low a little less,
-      // and 7/8-lows slightly less than the 9-lows (they keep a
-      // trapping / check-raising slice). Mid players lead a bit
-      // more than the iron line and beginners most of all, as
-      // before -- nobody sits on a pat 9-low and never bets it.
-      // Against a weak draw (2+ cards) the advantage flips and a
-      // slice of 9-low or better (value) and weak T-lows (bluff)
-      // shoves.
+      // but live pat hands still bet for value and to charge
+      // the draw instead of checking everything -- in position
+      // a made 9-low or better bets almost always (the small-
+      // pot floor below takes it to ~95%), and out of position
+      // it leads most of the time, keeping only a trapping /
+      // check-raising slice. 96-low bets most, 97/98-low a
+      // little less. Mid players lead a bit more than the iron
+      // line and beginners most of all, as before -- nobody
+      // sits on a pat 8/9-low and checks it back by default.
+      // Against a weak draw (2+ cards) the made low bets even
+      // more often, shoving only when shallow; a weak T-low
+      // keeps its small bluff-shove slice.
       const weakOpp = !multiway && oppDrewMax >= 2;
       if (isOOP){
-        if (weakOpp && top <= 8){ betP = [0.18, 0.3, 0.5][skill]; kind = "allin"; }
-        else if (weakOpp && good9){ betP = [0.55, 0.62, 0.75][skill];
+        if (weakOpp && top <= 8){ betP = [0.86, 0.9, 0.94][skill];
           kind = shallow ? "allin" : "patbet"; }
-        else if (weakOpp && top === 9){ betP = [0.42, 0.52, 0.66][skill];
+        else if (weakOpp && good9){ betP = [0.88, 0.91, 0.95][skill];
+          kind = shallow ? "allin" : "patbet"; }
+        else if (weakOpp && top === 9){ betP = [0.82, 0.87, 0.92][skill];
           kind = shallow ? "allin" : "patbet"; }
         else if (weakOpp && top === 10 && second >= 8){
           betP = [0.06, 0.1, 0.18][skill] * bluffScale; kind = "allin"; }
-        else if (top <= 8) betP = [0.25, 0.35, 0.55][skill];
-        else if (good9) betP = [0.42, 0.52, 0.68][skill];
-        else if (top === 9) betP = [0.3, 0.42, 0.6][skill];
+        else if (top <= 8) betP = [0.78, 0.84, 0.9][skill];
+        else if (good9) betP = [0.82, 0.87, 0.93][skill];
+        else if (top === 9) betP = [0.74, 0.8, 0.88][skill];
         else if (top === 10) betP = Math.max([0.05, 0.1, 0.24][skill],
           wideT(goodT ? [0.38, 0.48, 0.6][skill] : [0.2, 0.3, 0.42][skill]));
         else betP = [0.02, 0.04, 0.12][skill] * bluffScale;
         kind = kind === "allin" ? kind : top === 10 ? "smallT" : "patbet";
       } else {
-        if (weakOpp && top <= 9) betP = [0.65, 0.72, 0.85][skill];
-        else if (top <= 8) betP = [0.45, 0.55, 0.72][skill];
-        else if (good9) betP = [0.58, 0.66, 0.8][skill];
-        else if (top === 9) betP = [0.42, 0.54, 0.7][skill];
+        if (weakOpp && top <= 9) betP = [0.92, 0.94, 0.96][skill];
+        else if (top <= 8) betP = [0.88, 0.9, 0.94][skill];
+        else if (good9) betP = [0.9, 0.92, 0.95][skill];
+        else if (top === 9) betP = [0.82, 0.87, 0.93][skill];
         else if (top === 10) betP = Math.max([0.1, 0.18, 0.36][skill],
           wideT(goodT ? [0.5, 0.6, 0.7][skill] : [0.28, 0.38, 0.5][skill]));
         else betP = [0.03, 0.06, 0.14][skill] * bluffScale;
@@ -5132,15 +5161,16 @@ function aiPostDrawInner(p, ctx){
       // draw vs pat: attack with what was made; check T-lows,
       // bluff about a quarter of J-lows and pairs. A drawn
       // 97/98-low bets for value in position too -- live it is
-      // not checked back most of the time -- just less often
+      // checked back only as a small trap -- just less often
       // than a 96-low, and mid/beginner players bet it more
       // often than the iron line, as before. A weak draw
-      // (2+ cards) value-bets its 9-lows small.
+      // (2+ cards) value-bets its made lows small, 97/98-low
+      // included.
       const weakSelf = ownDraw >= 2;
-      if (weakSelf && top <= 8){ betP = 0.92; kind = "value"; }
+      if (weakSelf && top <= 8){ betP = 0.94; kind = "value"; }
       else if (weakSelf){
-        if (good9){ betP = 0.88; kind = "small9"; }
-        else if (top === 9){ betP = [0.5, 0.6, 0.72][skill]; kind = "small9"; }
+        if (good9){ betP = 0.9; kind = "small9"; }
+        else if (top === 9){ betP = [0.72, 0.78, 0.86][skill]; kind = "small9"; }
         else if (top === 10){
           betP = Math.max(goodT ? [0.05, 0.14, 0.34][skill] : [0.02, 0.07, 0.22][skill],
             wideT(goodT ? [0.4, 0.5, 0.6][skill] : [0.22, 0.32, 0.44][skill]));
@@ -5150,7 +5180,7 @@ function aiPostDrawInner(p, ctx){
       } else if (top <= 8){ betP = [0.92, 0.9, 0.88][skill]; kind = "value"; }
       else if (top === 9){
         betP = good9 ? [0.9, 0.88, 0.85][skill]
-          : isIP ? [0.55, 0.65, 0.78][skill] : [0.85, 0.82, 0.8][skill];
+          : isIP ? [0.8, 0.85, 0.9][skill] : [0.85, 0.82, 0.8][skill];
         kind = "value";
       }
       else if (top === 10){
@@ -5165,18 +5195,18 @@ function aiPostDrawInner(p, ctx){
       else { betP = 0.25 * bluffScale; kind = "bluffBig"; }
       if (shallow && good9) betP = Math.max(betP, 0.92); // 96-low shoves shallow
     } else if (!selfPat && !oppPat){
-      // draw vs draw: out of position keeps half its 7-lows and
-      // more than half its 8-lows in the checking range (small
-      // bets with the rest) and leads with 9-lows; in position
-      // after a check it bets 7/8-lows bigger and 9-lows small.
+      // draw vs draw: out of position leads small with most
+      // made lows, keeping a trapping / check-raising slice of
+      // its 7/8-lows; in position after a check it bets 7/8-
+      // lows bigger and 9-lows small, almost always.
       // 9-lows bet at a high rate at every skill level (the
       // iron line most, beginners only a little less). T-lows
       // are mostly checked back by passive types, but wide
       // types value-bet a good T-low (T7/T8) at a real
       // frequency, in position above all.
       if (isOOP){
-        if (top <= 7){ betP = [0.5, 0.65, 0.88][skill]; kind = "small"; }
-        else if (top === 8){ betP = [0.42, 0.58, 0.85][skill]; kind = "small"; }
+        if (top <= 7){ betP = [0.82, 0.87, 0.93][skill]; kind = "small"; }
+        else if (top === 8){ betP = [0.8, 0.86, 0.93][skill]; kind = "small"; }
         else if (top === 9){ betP = [0.88, 0.84, 0.8][skill]; kind = "small9"; }
         else if (top === 10){
           betP = Math.max(goodT ? [0.22, 0.35, 0.55][skill] : [0.05, 0.15, 0.35][skill],
@@ -5195,20 +5225,21 @@ function aiPostDrawInner(p, ctx){
         else { betP = 0.18 * bluffScale; kind = "bluffBig"; }
       }
     } else {
-      // pat vs pat: rare; 9-low or better bets at a live rate
-      // in position and leads a fair slice out of position,
-      // 96-low most; wide types bet a good T-low small too
+      // pat vs pat: rare; a made 9-low or better bets at a
+      // live rate in position and leads most of the time out
+      // of position, 96-low most; wide types bet a good T-low
+      // small too
       if (isOOP){
-        if (top <= 8) betP = [0.35, 0.45, 0.62][skill];
-        else if (good9) betP = [0.4, 0.5, 0.65][skill];
-        else if (top === 9) betP = [0.28, 0.4, 0.58][skill];
+        if (top <= 8) betP = [0.8, 0.86, 0.92][skill];
+        else if (good9) betP = [0.84, 0.88, 0.94][skill];
+        else if (top === 9) betP = [0.74, 0.8, 0.88][skill];
         else if (top === 10) betP = Math.max([0.04, 0.1, 0.28][skill],
           wideT(goodT ? [0.35, 0.45, 0.58][skill] : [0.18, 0.28, 0.4][skill]));
         else betP = [0.02, 0.06, 0.18][skill] * bluffScale;
       } else {
-        if (top <= 8) betP = [0.55, 0.65, 0.8][skill];
-        else if (good9) betP = [0.6, 0.68, 0.82][skill];
-        else if (top === 9) betP = [0.45, 0.56, 0.72][skill];
+        if (top <= 8) betP = [0.87, 0.9, 0.94][skill];
+        else if (good9) betP = [0.89, 0.92, 0.95][skill];
+        else if (top === 9) betP = [0.8, 0.86, 0.92][skill];
         else if (top === 10) betP = Math.max([0.08, 0.16, 0.34][skill],
           wideT(goodT ? [0.48, 0.58, 0.68][skill] : [0.25, 0.35, 0.46][skill]));
         else betP = [0.03, 0.08, 0.2][skill] * bluffScale;
@@ -5217,14 +5248,51 @@ function aiPostDrawInner(p, ctx){
     }
     if (betP > 0) betP = clamp(betP + (kind.startsWith("bluff") ? 0 : aggroAdj)
       + g * 0.25 - bub.aggro * 0.02, 0, 0.97);
-    // 2-bet pot, in position, 9-low: bet almost always, pat or
-    // drawn, heads-up or multiway -- no multiway decay either.
-    // The size stays the usual 9-low small-to-medium kind above.
-    if (ipNineSmallPot) betP = Math.max(betP, 0.95);
-    // multiway decay: 9-lows keep betting (only a mild cut);
-    // T-lows and worse still shut down as before, and a pat
-    // hand was never decayed
-    else if (multiway && !selfPat) betP *= top <= 8 ? 0.8 : top === 9 ? 0.78 : 0.55;
+    // Made-low floor, applied after personality / bubble /
+    // multiway adjustments so no combination of them brings
+    // back a made hand that checks by default:
+    //   in position, 2-bet pot: 95% for every made low (7/8/9,
+    //     pat or drawn, heads-up or multiway, no decay)
+    //   in position, 3-bet pot: 88% (96-low or better) /
+    //     80% (97/98-low)
+    //   middle of a multiway pot: 90/85% for a strong 9-low
+    //     (small / 3-bet pot), 82/76% for a 98-low
+    //   out of position: 87/82% heads-up small pot, 82/76%
+    //     heads-up 3-bet pot -- the check that remains out of
+    //     position heads-up is a small trapping /
+    //     check-raising slice.
+    //   multiway overrides the decay above all: an 8-low or
+    //     better bets almost always (95% in position, 94%
+    //     middle, 92% out of position in a small pot and 90%
+    //     in a 3-bet pot), and a strong 9-low (96/97) bets
+    //     95/90% in position, 90/85% middle and 85/80% out of
+    //     position (small / 3-bet pot). Only a 98-low keeps
+    //     the mild multiway cut and the lower multiway floors
+    //     (78% out of position small, 72% big). The size stays
+    //     the kind chosen above.
+    if (madeLow){
+      if (multiway && !selfPat && !ipMadeSmallPot
+          && top === 9 && second >= 8)
+        betP *= 0.9; // only a 98-low decays multiway
+      const floor = multiway && top <= 8
+        ? (isIP ? 0.95 : isOOP ? (smallPot ? 0.92 : 0.9) : 0.94)
+        : multiway && strong9
+          ? (isIP ? (smallPot ? 0.95 : 0.9)
+             : isOOP ? (smallPot ? 0.85 : 0.8)
+                     : (smallPot ? 0.9 : 0.85))
+          : isIP
+            ? (smallPot ? 0.95 : strongMade ? 0.88 : 0.8)
+            : isOOP
+              ? (smallPot ? (multiway ? 0.78
+                                      : (strongMade ? 0.87 : 0.82))
+                          : (multiway ? 0.72
+                                      : (strongMade ? 0.82 : 0.76)))
+              : (smallPot ? 0.82 : 0.76); // 98-low, middle
+      betP = Math.max(betP, floor);
+    }
+    // multiway decay for the rest: T-lows and worse still shut
+    // down as before, and a pat hand was never decayed
+    else if (multiway && !selfPat) betP *= 0.55;
     if (rnd() >= betP) return {type:"check"};
     if (kind === "allin") return betTo(2, true);
     if (kind === "value") return valueSize();
@@ -5233,7 +5301,12 @@ function aiPostDrawInner(p, ctx){
     if (kind === "small") return betTo(pickFrac([[.3,3],[.5,2],[.75,1]]));
     if (kind === "bluffBig") return bluffSize(true);
     if (kind === "bluffSmall") return bluffSize(false);
-    return betTo(pickFrac([[.5,2],[.75,2],[1,1]])); // patbet
+    // patbet: size ordered by strength like the value lines --
+    // a pat 7-low bets biggest, a pat 9-low small-to-medium
+    return betTo(pickFrac(top <= 7 ? [[.5,1],[.75,2],[1,2],[1.5,1]]
+      : top === 8 ? [[.5,2],[.75,2],[1,1]]
+      : top === 9 ? [[.3,1],[.5,3],[.75,2]]
+      : [[.5,2],[.75,2],[1,1]]));
   }
 
   // ---- facing a bet ----
@@ -6699,8 +6772,17 @@ function heroDecision(ctx){
       const num = rb.querySelector("#raiseNum"), range = rb.querySelector("#raiseRange"), bbEl = rb.querySelector("#raiseBB");
       range.min = minRaiseTo; range.max = maxTo;
       const isPost = ctx.phase === "post";
+      const isOpen = ctx.phase === "pre" && !ctx.raises;
       // default follows the depth-based sizing, recomputed on
-      // every hero turn (never the previous slider position)
+      // every hero turn (never the previous slider position);
+      // an open in a level where the hero typed their open
+      // size by hand starts from that remembered amount
+      // instead (heroRaiseDefault). typedOpen tracks whether
+      // the amount now in the box was typed by hand: only a
+      // typed open that is actually made is stored, so a
+      // preset tap or slider drag stays a one-off size and
+      // typing a size then folding stores nothing.
+      let typedOpen = false;
       let val = heroRaiseDefault(ctx, minRaiseTo, maxTo);
       const presetBtns = [];
       let sync = (v, srcEl, keepNum) => { val = normalizeRaiseAmount(v, minRaiseTo, maxTo);
@@ -6714,17 +6796,19 @@ function heroDecision(ctx){
           if (sel) matched = true;
           q.el.classList.toggle("sel", sel);
         }); };
-      range.oninput = () => sync(+range.value);
-      num.oninput = () => { if (num.value.trim() !== "")
-        sync(+num.value || minRaiseTo, null, true); };
-      num.onchange = () => sync(+num.value || minRaiseTo);
+      range.oninput = () => { typedOpen = false; sync(+range.value); };
+      num.oninput = () => { if (num.value.trim() !== ""){
+        typedOpen = true; sync(+num.value || minRaiseTo, null, true); } };
+      num.onchange = () => { typedOpen = num.value.trim() !== "";
+        sync(+num.value || minRaiseTo); };
       const prow = rb.querySelector("#presetRow");
       // Facing a bet/raise: x2 / x2.2 / x2.5 / x3 / x3.5 / x4 of
       // the total faced. Post-draw first bet keeps the pot-ratio
       // presets. A pre-draw open (no raise yet, BB option
       // included): 2 / 2.2 / 2.5 / 3 / 3.5 / 4 BB, rounded to the
       // chip unit. The default follows the depth (heroRaiseDefault:
-      // about 3BB deep, 2.2-2.5BB shallow), snapped to a preset.
+      // about 3BB deep, 2.2-2.5BB shallow), snapped to a preset,
+      // unless this level has a remembered typed open size.
       // Same row height and look in every state.
       const RAISE_MULTIPLIERS = [2, 2.2, 2.5, 3, 3.5, 4];
       const OPEN_BB_PRESETS = [2, 2.2, 2.5, 3, 3.5, 4];
@@ -6743,13 +6827,15 @@ function heroDecision(ctx){
         const b = document.createElement("button"); b.type = "button";
         b.className = "preset num";
         b.innerHTML = label + "<small>" + fmt(amount) + "</small>";
-        b.onclick = () => sync(amount, b); prow.appendChild(b);
+        b.onclick = () => { typedOpen = false; sync(amount, b); };
+        prow.appendChild(b);
         presetBtns.push({el:b, amount});
       });
       const ai = document.createElement("button"); ai.type = "button";
       ai.className = "preset num ai";
       ai.innerHTML = "ALL-IN<small>" + fmt(maxTo) + "</small>";
-      ai.onclick = () => sync(maxTo, ai); prow.appendChild(ai);
+      ai.onclick = () => { typedOpen = false; sync(maxTo, ai); };
+      prow.appendChild(ai);
       presetBtns.push({el:ai, amount:maxTo});
       sync(val);
       const go = document.createElement("button"); go.type = "button";
@@ -6757,7 +6843,13 @@ function heroDecision(ctx){
       const syncGo = () => { go.textContent = (val >= maxTo ? "オールイン " : (isBet ? "ベット " : "レイズ ")) + fmt(val);
         go.className = "preset-go num" + (val >= maxTo ? " allin" : ""); };
       const _sync = sync; sync = (v, srcEl, keepNum) => { _sync(v, srcEl, keepNum); syncGo(); }; sync(val);
-      go.onclick = () => done({type:"raise", to:val});
+      go.onclick = () => {
+        // remember a hand-typed open size for the rest of this
+        // level (never a typed all-in: that is not a standard
+        // open size to start the next hand from)
+        if (isOpen && typedOpen && val < maxTo)
+          S.heroOpenMemory = {level:handLevel(), amount:val};
+        done({type:"raise", to:val}); };
       prow.appendChild(go);
     }
     // no time bank: after 90s someone may call the clock (see
@@ -12407,6 +12499,7 @@ function startTournament(){
   S.balanceLog = []; S.balancePending = false;
   S.transits = []; S.balanceTrace = []; S.moveSeq = 0;
   S.dealerLog = []; S.heroDealerGreetPending = false; S.heroHandActive = false; clearHandBlinds();
+  S.heroOpenMemory = null;
   S.heroAway = false; S.heroAwayHand = false; S.heroJoinWaitUntil = 0; updateAwayUI();
   clearPreActions();
   S.handForHand = false; S.h4hRound = 0; S.h4hOtherEndAt = 0; S.h4hBB = 0;
@@ -12987,11 +13080,13 @@ if (TEST){
     Object.assign(S, saved);
     return out;
   };
-  /* 9-low in position by pot type (test only): bet rate and
+  /* Made low in position by pot type (test only): bet rate and
      average size (fraction of pot) for a neutral player, pat
      and drawn, heads-up and 3-way, in a 2-bet pot (open 3BB +
      call(s), pot 1,800 / 2,400 at Lv1) against a 3-bet pot
-     (3-bet to 9BB called, pot 4,000 / 5,800). */
+     (3-bet to 9BB called, pot 4,000 / 5,800). 7/8-lows ride
+     along with the 9-lows: the 2-bet in-position floor is
+     theirs too. */
   window.__nineLowPotSample = (n) => {
     const saved = {level:S.level, handForHand:S.handForHand, pot:S.pot};
     S.level = 1; S.handForHand = false;
@@ -12999,7 +13094,8 @@ if (TEST){
     const mk = (ranks, skill) => ({cards:ranks.map((r, i) => ({r, s:i % 4})),
       skill:skill || "strong", stack:28000, betRound:0, reentries:0,
       pers:{loose:0, aggro:0, station:0, bluff:.3, slow:1, gamble:0}});
-    const hands = {"96":[9,6,5,3,2], "98":[9,8,6,4,2]};
+    const hands = {"75":[7,5,4,3,2], "85":[8,5,4,3,2],
+      "96":[9,6,5,3,2], "97":[9,7,6,4,2], "98":[9,8,6,4,2]};
     const sits = {
       patVsDraw:{ownDrawCount:0, hu:[1], mw:[1,1]},
       drawnVsPat:{ownDrawCount:1, hu:[0], mw:[0,1]},
@@ -13033,6 +13129,82 @@ if (TEST){
         }
       }
     }
+    Object.assign(S, saved);
+    return out;
+  };
+  /* Made-low (7/8/9) post-draw bet-rate table (test only):
+     neutral strong player, every matchup (pat / drawn against
+     pat / draw) x position (IP / OOP) x pot (2-bet / 3-bet,
+     heads-up / 3-way). No cell should show a made hand
+     checking by default: in position in a 2-bet pot every
+     cell is ~95%, multiway an 8-low is ~90-95% everywhere
+     and a 96/97-low stays high, and the lowest cells are a
+     98-low out of position in a multiway 3-bet pot. p19 replays
+     the reported hand exactly: BTN pat 85432, BB drew one,
+     pot 5,800 at 400-800 (a 2-bet pot), checked to. */
+  window.__madeLowBetSample = (n) => {
+    const saved = {level:S.level, handLevel:S.handLevel,
+      handBlinds:S.handBlinds, handForHand:S.handForHand, pot:S.pot};
+    S.level = 1; S.handLevel = null; S.handBlinds = null;
+    S.handForHand = false;
+    const N = n || 2000;
+    const mk = (ranks, stack) => ({cards:ranks.map((r, i) => ({r, s:i % 4})),
+      skill:"strong", stack:stack || 28000, betRound:0, reentries:0,
+      pers:{loose:0, aggro:0, station:0, bluff:.3, slow:1, gamble:0}});
+    const hands = {"75":[7,5,4,3,2], "85":[8,5,4,3,2],
+      "96":[9,6,5,3,2], "97":[9,7,6,4,2], "98":[9,8,6,4,2]};
+    const sits = {
+      patVsDraw:{ownDrawCount:0, hu:[1], mw:[1,1]},
+      drawnVsPat:{ownDrawCount:1, hu:[0], mw:[0,1]},
+      drawVsDraw:{ownDrawCount:1, hu:[1], mw:[1,1]},
+      patVsPat:{ownDrawCount:0, hu:[0], mw:[0,1]}};
+    const pots = {
+      twoBetHU:{pot:1800, preDrawRaises:1, preDrawBetBB:3, activeCount:2, mw:false},
+      twoBetMW:{pot:2400, preDrawRaises:1, preDrawBetBB:3, activeCount:3, mw:true},
+      threeBetHU:{pot:4000, preDrawRaises:2, preDrawBetBB:9, activeCount:2, mw:false},
+      threeBetMW:{pot:5800, preDrawRaises:2, preDrawBetBB:9, activeCount:3, mw:true}};
+    const poss = {IP:{postRank:1, checkedTo:true},
+      OOP:{postRank:0, checkedTo:false}};
+    const out = {N, cells:{}};
+    for (const [sit, st] of Object.entries(sits)){
+      out.cells[sit] = {};
+      for (const [name, ranks] of Object.entries(hands)){
+        out.cells[sit][name] = {};
+        for (const [pos, pp] of Object.entries(poss)){
+          out.cells[sit][name][pos] = {};
+          for (const [potName, pc] of Object.entries(pots)){
+            S.pot = pc.pot;
+            const ctx = {phase:"post", toCall:0, currentBet:0, minRaiseInc:200,
+              raises:0, activeCount:pc.activeCount, postRank:pp.postRank,
+              checkedTo:pp.checkedTo, ownDrawCount:st.ownDrawCount,
+              oppDrawCounts:pc.mw ? st.mw : st.hu,
+              preDrawRaises:pc.preDrawRaises, preDrawBetBB:pc.preDrawBetBB};
+            let bet = 0, sizeSum = 0;
+            for (let i = 0; i < N; i++){
+              const d = aiPostDraw(mk(ranks), ctx);
+              if (d.type === "raise"){ bet++; sizeSum += d.to / pc.pot; }
+            }
+            out.cells[sit][name][pos][potName] = {
+              betPct:+(100 * bet / N).toFixed(1),
+              avgSizeFrac:bet ? +(sizeSum / bet).toFixed(2) : null};
+          }
+        }
+      }
+    }
+    S.level = 4; S.handLevel = 4; S.handBlinds = [400, 800, 1200];
+    S.pot = 5800;
+    const p19ctx = {phase:"post", toCall:0, currentBet:0, minRaiseInc:800,
+      raises:0, activeCount:2, postRank:1, checkedTo:true,
+      ownDrawCount:0, oppDrawCounts:[1],
+      preDrawRaises:1, preDrawBetBB:2.625};
+    let p19bet = 0, p19size = 0;
+    for (let i = 0; i < N; i++){
+      const d = aiPostDraw(mk([8,5,4,3,2], 115500), p19ctx);
+      if (d.type === "raise"){ p19bet++; p19size += d.to; }
+    }
+    out.p19 = {betPct:+(100 * p19bet / N).toFixed(1),
+      checkPct:+(100 * (N - p19bet) / N).toFixed(1),
+      avgBet:p19bet ? Math.round(p19size / p19bet) : null};
     Object.assign(S, saved);
     return out;
   };
@@ -16155,6 +16327,38 @@ if (TEST){
       multipliersAllin:multipliers.map(m =>
         normalizeRaiseAmount(800 * m, 1600, 2000))};
     S.pot = savedPot;
+    return out;
+  };
+  /* Remembered typed open (test only): a size typed and opened
+     with at Lv4 (400-800) is the open default for the rest of
+     Lv4, the usual depth-based default returns at Lv5, and
+     the memory never leaks into a 3-bet or a post-draw bet. */
+  window.__heroOpenMemorySample = () => {
+    const saved = {level:S.level, handLevel:S.handLevel,
+      handBlinds:S.handBlinds, heroOpenMemory:S.heroOpenMemory,
+      pot:S.pot, struct:S.struct};
+    S.struct = STRUCTS.B; S.pot = 2400;
+    const stage = (lv, mem, extra) => {
+      S.level = lv; S.handLevel = lv;
+      S.handBlinds = blindsAt(lv).slice();
+      S.heroOpenMemory = mem;
+      const bb = S.handBlinds[1];
+      return heroRaiseDefault(Object.assign(
+        {phase:"pre", currentBet:bb, toCall:bb, raises:0}, extra || {}),
+        bb * 2, 90000);
+    };
+    const mem = {level:4, amount:2000};
+    const out = {blindsLv4:blindsAt(4).slice(),
+      blindsLv5:blindsAt(5).slice(),
+      sameLevel:stage(4, mem),
+      noMemorySameLevel:stage(4, null),
+      nextLevel:stage(5, mem),
+      noMemoryNextLevel:stage(5, null),
+      facingRaiseSameLevel:stage(4, mem,
+        {currentBet:2400, toCall:2400, raises:1}),
+      postBetSameLevel:stage(4, mem,
+        {phase:"post", currentBet:0, toCall:0, raises:0})};
+    Object.assign(S, saved);
     return out;
   };
   /* Level-crossing regression sample: the hand starts at Lv8
